@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">银耳的澎湃工具箱</string>
+
+    <string name="assistant_title">助理切换</string>
+    <string name="tile_label">长按电源</string>
+    <string name="tile_unknown">未知</string>
+    <string name="current_unknown">未知</string>
+    <string name="tile_help">把「长按电源」加到控制中心：从屏幕顶部下拉，点编辑（铅笔），找到这个磁贴并拖上去。点一下就会按你保存的顺序轮换，没安装的会自动跳过。</string>
+
+    <string name="screenshot_title">截图复制到剪贴板</string>
+    <string name="screenshot_channel">截图复制服务</string>
+    <string name="screenshot_channel_desc">后台监听新截图并复制到剪贴板时显示的常驻通知</string>
+    <string name="screenshot_watching">正在等新截图，截完就能直接粘贴</string>
+    <string name="screenshot_copied_at">%1$s 的截图已复制，可以去粘贴了</string>
+    <string name="screenshot_stop">关闭</string>
+</resources>

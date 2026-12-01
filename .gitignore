@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+**/build/
+.kotlin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.cxx/
+captures/
+
+# Built packages
+*.apk
+*.ap_
+*.aab
+
+# Local machine config (SDK path, signing secrets)
+local.properties
+gradle.properties-local
+
+# Signing keys
+keystore/
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+release-out/
