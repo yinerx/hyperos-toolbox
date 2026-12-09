@@ -92,3 +92,17 @@ val UpdateIcon: ImageVector by lazy {
         moveTo(5f, 19f); lineTo(19f, 19f)
     }
 }
+
+/** 上下两排信号格：叠放双卡信号。 */
+val SignalIcon: ImageVector by lazy {
+    strokeIcon("Signal") {
+        moveTo(5f, 10f); lineTo(5f, 9f)
+        moveTo(9.5f, 10f); lineTo(9.5f, 7.5f)
+        moveTo(14f, 10f); lineTo(14f, 6f)
+        moveTo(18.5f, 10f); lineTo(18.5f, 4.5f)
+        moveTo(5f, 19.5f); lineTo(5f, 18.5f)
+        moveTo(9.5f, 19.5f); lineTo(9.5f, 17f)
+        moveTo(14f, 19.5f); lineTo(14f, 15.5f)
+        moveTo(18.5f, 19.5f); lineTo(18.5f, 14f)
+    }
+}

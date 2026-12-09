@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- 叠放双卡信号 -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- 检查更新 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -49,6 +52,7 @@
     </queries>
 
     <application
+        android:name=".ToolboxApp"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
@@ -74,6 +78,12 @@
 
         <activity
             android:name=".screenshot.ScreenshotActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".signal.SignalActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:parentActivityName=".MainActivity" />
@@ -109,6 +119,23 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="监听新截图并复制到剪贴板（用户在应用内手动开启）" />
         </service>
+
+        <service
+            android:name=".signal.StackedSignalService"
+            android:exported="true"
+            android:label="@string/signal_a11y_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/stacked_signal_service" />
+        </service>
+
+        <receiver
+            android:name=".signal.SignalWatchdogReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".screenshot.BootReceiver"

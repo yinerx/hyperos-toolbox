@@ -1,0 +1,393 @@
+package com.yiner.hyperostoolbox.signal
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
+import android.view.Display
+import android.view.Gravity
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import java.util.concurrent.Executors
+
+/**
+ * 无障碍服务：在状态栏原来系统信号的位置，用无障碍浮层画叠放双卡信号。
+ * 服务停止、被关、出错时都会恢复系统信号。
+ */
+class StackedSignalService : AccessibilityService() {
+
+    companion object {
+        private const val TAG = "StackedSignal"
+        @Volatile var instance: StackedSignalService? = null
+            private set
+
+        /** 小米 15 Pro 实测：系统信号右边缘在 x=1126px（宽 1440、600dpi），中心 y=89px。换成 dp。 */
+        private val SHADE_TITLES = listOf("NotificationShade", "StatusBar", "ControlCenter", "控制中心", "通知")
+        const val RIGHT_EDGE_FROM_RIGHT_DP = 82.9f
+        const val CENTER_Y_DP = 23.7f
+        const val WINDOW_WIDTH_DP = 40f
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val shotExecutor = Executors.newSingleThreadExecutor()
+    private lateinit var wm: WindowManager
+    private var view: StackedSignalView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var monitor: SignalMonitor? = null
+    private var statusBarVisibleByInsets = true
+    private var shadeOrFullscreenByWindows = false
+    private var lastShot = 0L
+    private var destroyed = false
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            SignalPrefs.KEY_ENABLED -> main.post { applyEnabled() }
+            SignalPrefs.KEY_DX, SignalPrefs.KEY_DY, SignalPrefs.KEY_SHOW_LABEL -> main.post { relayout() }
+        }
+    }
+
+    private val airplaneObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) = updateVisibility()
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            updateVisibility()
+            if (intent.action == Intent.ACTION_USER_PRESENT || intent.action == Intent.ACTION_SCREEN_ON) scheduleSample(600)
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (view != null) checkWindows()
+            updateVisibility()
+            main.postDelayed(this, 5_000)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        destroyed = false
+        wm = getSystemService(WindowManager::class.java)
+        SignalPrefs.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener)
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, airplaneObserver)
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+        applyEnabled()
+        SignalWatchdog.schedule(this)
+        Log.i(TAG, "service connected")
+    }
+
+    fun requestRefresh() = main.post { applyEnabled() }
+
+    private fun applyEnabled() {
+        if (destroyed) return
+        if (SignalPrefs.isEnabled(this)) {
+            ensureOverlay()
+            if (monitor == null) {
+                monitor = SignalMonitor(this) { s -> view?.state = s }.also { it.start() }
+            }
+            shotExecutor.execute {
+                try {
+                    SignalController.hideMobile(this)
+                    SignalPrefs.setLastError(this, null)
+                } catch (e: Exception) {
+                    Log.e(TAG, "hide failed", e)
+                    SignalPrefs.setLastError(this, "隐藏系统信号失败：${e.message}")
+                    main.post { removeOverlay() }
+                }
+            }
+            main.removeCallbacks(tick)
+            main.post(tick)
+            scheduleSample(800)
+        } else {
+            main.removeCallbacks(tick)
+            monitor?.stop()
+            monitor = null
+            removeOverlay()
+            shotExecutor.execute { SignalController.restore(this) }
+        }
+    }
+
+    private fun ensureOverlay() {
+        if (view != null) return
+        val v = StackedSignalView(this)
+        v.setOnApplyWindowInsetsListener { _, insets ->
+            // 无障碍浮层窗口收到的 insets 在 HyperOS 上不可靠（一直报状态栏不可见），只记日志，不参与判断。
+            statusBarVisibleByInsets = insets.isVisible(WindowInsets.Type.statusBars())
+            insets
+        }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+            title = "StackedSignal"
+        }
+        view = v
+        params = p
+        layoutParams(p, v)
+        try {
+            wm.addView(v, p)
+        } catch (e: Exception) {
+            Log.e(TAG, "addView failed", e)
+            view = null
+            SignalPrefs.setLastError(this, "画不出叠放信号：${e.message}")
+            return
+        }
+        updateVisibility()
+    }
+
+    private fun layoutParams(p: WindowManager.LayoutParams, v: StackedSignalView) {
+        val d = resources.displayMetrics.density
+        val screenW = wm.currentWindowMetrics.bounds.width()
+        val sbH = statusBarHeight()
+        val w = (WINDOW_WIDTH_DP * d).toInt()
+        p.width = w
+        p.height = sbH
+        p.x = (screenW - RIGHT_EDGE_FROM_RIGHT_DP * d - w + SignalPrefs.dx(this) * d).toInt()
+        p.y = 0
+        v.centerY = (CENTER_Y_DP + SignalPrefs.dy(this)) * d
+        v.showLabel = SignalPrefs.showLabel(this)
+    }
+
+    private fun relayout() {
+        val v = view ?: return
+        val p = params ?: return
+        layoutParams(p, v)
+        runCatching { wm.updateViewLayout(v, p) }
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val h = if (id > 0) resources.getDimensionPixelSize(id) else 0
+        return if (h > 0) h else (45 * resources.displayMetrics.density).toInt()
+    }
+
+    private fun removeOverlay() {
+        view?.let { runCatching { wm.removeViewImmediate(it) } }
+        view = null
+        params = null
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (view == null) return
+        main.removeCallbacks(windowCheck)
+        main.postDelayed(windowCheck, 120)
+        scheduleSample(450)
+    }
+
+    private val windowCheck = Runnable { checkWindows(); updateVisibility() }
+
+    /** 通知栏 / 控制中心拉下来、锁屏界面：系统界面的大窗口出现时隐藏。 */
+    private var lastWindowsLog = ""
+
+    private fun checkWindows() {
+        val sbH = statusBarHeight()
+        var shade = false
+        var statusBar = false
+        val ws = try { windows } catch (_: Exception) { emptyList<AccessibilityWindowInfo>() }
+        for (w in ws) {
+            if (w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
+            val b = android.graphics.Rect()
+            w.getBoundsInScreen(b)
+            val title = w.title?.toString().orEmpty()
+            val pkg = runCatching { w.root?.packageName?.toString() }.getOrNull().orEmpty()
+            val systemUi = pkg == "com.android.systemui" || pkg == "miui.systemui.plugin" ||
+                SHADE_TITLES.any { title.contains(it, ignoreCase = true) }
+            if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM && systemUi && b.top <= sbH && b.height() > sbH * 3) {
+                shade = true
+            }
+            // 状态栏窗口本身：顶部、和状态栏差不多高。全屏应用隐藏状态栏时它会从列表里消失。
+            if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM && b.top == 0 && b.height() in (sbH * 8 / 10)..(sbH * 3 / 2)) {
+                statusBar = true
+            }
+        }
+        val line = "shade=$shade bar=$statusBar n=${ws.size}"
+        if (line != lastWindowsLog) {
+            lastWindowsLog = line
+            Log.d(TAG, "windows: $line")
+        }
+        // 列表为空（偶尔拿不到）时不隐藏，免得误判。
+        shadeOrFullscreenByWindows = shade || (ws.isNotEmpty() && !statusBar)
+    }
+
+    private fun shouldShow(): Boolean {
+        if (!SignalPrefs.isEnabled(this)) return false
+        if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) return false
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
+        if (!getSystemService(PowerManager::class.java).isInteractive) return false
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        if (shadeOrFullscreenByWindows) return false
+        return true
+    }
+
+    /**
+     * 用透明度隐藏而不是 View.INVISIBLE：窗口不可见时系统不再给它发 insets 变化，
+     * 就再也收不到「状态栏重新出现」的通知了。
+     */
+    private fun updateVisibility() {
+        val v = view ?: return
+        val show = shouldShow()
+        val target = if (show) 1f else 0f
+        if (v.alpha != target) {
+            Log.d(TAG, "visible=$show insets=$statusBarVisibleByInsets windows=$shadeOrFullscreenByWindows")
+            v.alpha = target
+            if (show) scheduleSample(300)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        relayout()
+        updateVisibility()
+    }
+
+    // ---- 图标颜色：截一张屏，看右边 Wi-Fi / 电池图标是白的还是黑的 ----
+
+    private val sampleRunnable = Runnable { sampleNow() }
+
+    private fun scheduleSample(delay: Long) {
+        main.removeCallbacks(sampleRunnable)
+        main.postDelayed(sampleRunnable, delay)
+    }
+
+    private fun sampleNow() {
+        val v = view ?: return
+        if (v.alpha < 1f) return
+        val now = System.currentTimeMillis()
+        if (now - lastShot < 400) return
+        lastShot = now
+        val p = params ?: return
+        val sbH = statusBarHeight()
+        val screenW = wm.currentWindowMetrics.bounds.width()
+        val x0 = (p.x + p.width + 6 * resources.displayMetrics.density).toInt()
+        val x1 = (screenW - 8 * resources.displayMetrics.density).toInt()
+        if (x1 - x0 < 20) return
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, shotExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val color = try {
+                        val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                        val sw = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        hw?.recycle()
+                        result.hardwareBuffer.close()
+                        val c = sw?.let { IconTint.estimate(it, x0, (sbH * 0.3f).toInt(), x1, (sbH * 0.78f).toInt()) }
+                        sw?.recycle()
+                        c
+                    } catch (e: Exception) {
+                        Log.w(TAG, "sample failed", e)
+                        null
+                    }
+                    if (color != null) main.post { view?.tint = color }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    Log.d(TAG, "screenshot failed $errorCode")
+                }
+            })
+        } catch (e: Exception) {
+            Log.w(TAG, "takeScreenshot", e)
+        }
+    }
+
+    override fun onInterrupt() {}
+
+    private fun teardown() {
+        if (destroyed) return
+        destroyed = true
+        main.removeCallbacksAndMessages(null)
+        runCatching { SignalPrefs.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener) }
+        runCatching { contentResolver.unregisterContentObserver(airplaneObserver) }
+        runCatching { unregisterReceiver(screenReceiver) }
+        monitor?.stop()
+        monitor = null
+        removeOverlay()
+        // 服务停了就恢复系统信号。只用自己的权限同步写，不等 Shizuku。
+        if (SignalController.hasWriteSecure(this)) {
+            SignalController.restoreDirectOnly(this)
+        } else {
+            Thread { SignalController.restore(applicationContext) }.start()
+        }
+        instance = null
+        Log.i(TAG, "service torn down, signal restored")
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        teardown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        teardown()
+        shotExecutor.shutdown()
+        super.onDestroy()
+    }
+}
+
+/** 从截图里估计状态栏图标颜色：找和背景反差大、颜色不鲜艳的像素（图标是白或黑）。 */
+object IconTint {
+    fun estimate(bmp: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Int? {
+        val l = x0.coerceIn(0, bmp.width - 1)
+        val r = x1.coerceIn(l + 1, bmp.width)
+        val t = y0.coerceIn(0, bmp.height - 1)
+        val b = y1.coerceIn(t + 1, bmp.height)
+        val w = r - l
+        val h = b - t
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, l, t, w, h)
+        return estimate(px)
+    }
+
+    fun lum(c: Int) = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
+
+    private fun sat(c: Int): Float {
+        val mx = maxOf(Color.red(c), Color.green(c), Color.blue(c))
+        val mn = minOf(Color.red(c), Color.green(c), Color.blue(c))
+        return if (mx == 0) 0f else (mx - mn).toFloat() / mx
+    }
+
+    fun estimate(px: IntArray): Int? {
+        if (px.isEmpty()) return null
+        val hist = IntArray(16)
+        px.forEach { hist[(lum(it) * 15.99f).toInt()]++ }
+        val bgLum = (hist.indices.maxByOrNull { hist[it] } ?: 0) / 15f + 1f / 32f
+        var n = 0
+        var sum = 0f
+        for (c in px) {
+            val lu = lum(c)
+            if (sat(c) < 0.25f && kotlin.math.abs(lu - bgLum) > 0.3f) {
+                n++
+                sum += lu
+            }
+        }
+        if (n < 25) return null
+        val avg = sum / n
+        return if (avg > bgLum) Color.WHITE else Color.argb(255, 0x1A, 0x1A, 0x1A)
+    }
+}

@@ -12,6 +12,10 @@ import com.yiner.hyperostoolbox.screenshot.ScreenshotClipService
 import com.yiner.hyperostoolbox.screenshot.ScreenshotPrefs
 import com.yiner.hyperostoolbox.ui.PowerIcon
 import com.yiner.hyperostoolbox.ui.ScreenshotIcon
+import com.yiner.hyperostoolbox.ui.SignalIcon
+import com.yiner.hyperostoolbox.signal.SignalActivity
+import com.yiner.hyperostoolbox.signal.SignalPrefs
+import com.yiner.hyperostoolbox.signal.StackedSignalService
 
 data class ToolStatus(val text: String, val ok: Boolean?)
 
@@ -62,6 +66,23 @@ object Tools {
                     !ScreenshotClipService.hasImagePermission(ctx) -> ToolStatus("已开启，但缺少读取图片权限", false)
                     snap.lastError != null -> ToolStatus("已开启 · ${snap.lastError}", false)
                     else -> ToolStatus("已开启 · 共复制 ${snap.count} 张", true)
+                }
+            },
+        ),
+        Tool(
+            id = "signal",
+            title = "叠放双卡信号",
+            description = "把状态栏的两个信号图标换成 iOS 风格的上下叠放样式",
+            icon = SignalIcon,
+            tint = Color.White,
+            background = Color(0xFF7C3AED),
+            activity = SignalActivity::class.java,
+            status = { ctx ->
+                when {
+                    SignalPrefs.isEnabled(ctx) && StackedSignalService.instance != null -> ToolStatus("已开启", true)
+                    SignalPrefs.isEnabled(ctx) -> ToolStatus("已开启，无障碍服务未运行", false)
+                    SignalPrefs.isHiddenByUs(ctx) -> ToolStatus("系统信号仍被隐藏，点进去恢复", false)
+                    else -> ToolStatus("已关闭", false)
                 }
             },
         ),
