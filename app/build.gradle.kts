@@ -40,8 +40,8 @@ android {
         applicationId = "com.yiner.hyperostoolbox"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.1.2"
         buildConfigField("String", "GITHUB_REPO", "\"yinerx/hyperos-toolbox\"")
     }
 

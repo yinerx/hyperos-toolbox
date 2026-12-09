@@ -91,6 +91,8 @@ object SignalController {
 
     /** 只用本应用自己的权限恢复，给崩溃处理用：不碰 Shizuku，不会卡住。 */
     fun restoreDirectOnly(c: Context) {
+        // 「隐藏信号」模式没有叠放图标，应用崩溃也不需要把信号放回来。
+        if (SignalPrefs.isHideOnly(c)) return
         if (!SignalPrefs.hasOriginal(c) || !hasWriteSecure(c)) return
         try {
             val original = SignalPrefs.original(c).takeUnless { it == SignalPrefs.UNSET }
@@ -137,7 +139,8 @@ object SignalController {
     }
 
     /** 关闭功能：先恢复信号，再关掉本应用的无障碍服务。在后台线程调用。 */
-    fun turnOff(c: Context, force: Boolean = false): Boolean {
+    fun turnOff(c: Context, force: Boolean = false, keepHideOnly: Boolean = false): Boolean {
+        if (!keepHideOnly) SignalPrefs.setHideOnly(c, false)
         SignalPrefs.setEnabled(c, false)
         StackedSignalService.instance?.requestRefresh()
         val ok = restore(c, force)
@@ -147,5 +150,38 @@ object SignalController {
             Log.w(TAG, "disable a11y failed", e)
         }
         return ok
+    }
+
+    // ---- 隐藏信号模式：显示系统信号 / 叠放双卡信号 / 隐藏信号 三选一 ----
+
+    private fun hideTokens(c: Context): List<String> =
+        if (SignalPrefs.hideWifi(c)) listOf(IconBlacklist.MOBILE, IconBlacklist.WIFI) else listOf(IconBlacklist.MOBILE)
+
+    /**
+     * 开启「隐藏信号」：先关掉叠放双卡信号（恢复原值、关无障碍服务），再在原值上补 mobile（可选 wifi）。
+     * 原值和叠放信号共用同一份记录，所以两种模式互相切换不会丢原值。
+     */
+    fun enableHideOnly(c: Context) = synchronized(lock) {
+        SignalPrefs.setHideOnly(c, true)
+        if (SignalPrefs.isEnabled(c)) turnOff(c, keepHideOnly = true)
+        applyHideOnly(c)
+    }
+
+    /** 按当前子开关把 icon_blacklist 写成「原值 + 要隐藏的图标」。 */
+    fun applyHideOnly(c: Context) = synchronized(lock) {
+        val current = readBlacklist(c)
+        if (!SignalPrefs.hasOriginal(c)) SignalPrefs.saveOriginal(c, current)
+        val original = SignalPrefs.original(c).takeUnless { it == SignalPrefs.UNSET }
+        val target = IconBlacklist.withTokens(original, hideTokens(c))
+        if (target != current.orEmpty()) {
+            writeBlacklist(c, target)
+            Log.i(TAG, "hide-only icon_blacklist: '$current' -> '$target'")
+        }
+    }
+
+    /** 关闭「隐藏信号」：写回原值。返回 true 表示已恢复。 */
+    fun disableHideOnly(c: Context): Boolean = synchronized(lock) {
+        SignalPrefs.setHideOnly(c, false)
+        restore(c)
     }
 }

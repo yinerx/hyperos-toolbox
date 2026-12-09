@@ -13,6 +13,8 @@ import com.yiner.hyperostoolbox.screenshot.ScreenshotPrefs
 import com.yiner.hyperostoolbox.ui.PowerIcon
 import com.yiner.hyperostoolbox.ui.ScreenshotIcon
 import com.yiner.hyperostoolbox.ui.SignalIcon
+import com.yiner.hyperostoolbox.ui.HideSignalIcon
+import com.yiner.hyperostoolbox.signal.HideSignalActivity
 import com.yiner.hyperostoolbox.signal.SignalActivity
 import com.yiner.hyperostoolbox.signal.SignalPrefs
 import com.yiner.hyperostoolbox.signal.StackedSignalService
@@ -81,7 +83,24 @@ object Tools {
                 when {
                     SignalPrefs.isEnabled(ctx) && StackedSignalService.instance != null -> ToolStatus("已开启", true)
                     SignalPrefs.isEnabled(ctx) -> ToolStatus("已开启，无障碍服务未运行", false)
+                    SignalPrefs.isHideOnly(ctx) -> ToolStatus("已关闭（信号正在被「隐藏信号」隐藏）", false)
                     SignalPrefs.isHiddenByUs(ctx) -> ToolStatus("系统信号仍被隐藏，点进去恢复", false)
+                    else -> ToolStatus("已关闭", false)
+                }
+            },
+        ),
+        Tool(
+            id = "hide_signal",
+            title = "隐藏信号",
+            description = "把状态栏的移动信号完全隐藏，不画任何图标，可选一并隐藏 Wi-Fi",
+            icon = HideSignalIcon,
+            tint = Color.White,
+            background = Color(0xFF475569),
+            activity = HideSignalActivity::class.java,
+            status = { ctx ->
+                when {
+                    SignalPrefs.isHideOnly(ctx) ->
+                        ToolStatus(if (SignalPrefs.hideWifi(ctx)) "已开启 · 信号和 Wi-Fi 已隐藏" else "已开启 · 信号已隐藏", true)
                     else -> ToolStatus("已关闭", false)
                 }
             },

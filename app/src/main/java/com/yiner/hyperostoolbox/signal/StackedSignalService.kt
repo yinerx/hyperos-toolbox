@@ -48,6 +48,9 @@ class StackedSignalService : AccessibilityService() {
         const val WINDOW_WIDTH_DP = 40f
         /** 叠放信号和右侧第一个系统图标（或网速）之间留的空隙 */
         const val CLUSTER_GAP_DP = 3.5f
+        private const val CLUSTER_JITTER_PX = 3
+        /** 右侧图标（网速文字宽度、闹钟、蓝牙等）出现消失时的跟随间隔 */
+        private const val CLUSTER_POLL_MS = 1_500L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -76,6 +79,13 @@ class StackedSignalService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             updateVisibility()
             if (intent.action == Intent.ACTION_USER_PRESENT || intent.action == Intent.ACTION_SCREEN_ON) scheduleSample(600)
+        }
+    }
+
+    private val clusterTick = object : Runnable {
+        override fun run() {
+            if (view != null) updateHorizontal()
+            main.postDelayed(this, CLUSTER_POLL_MS)
         }
     }
 
@@ -129,13 +139,16 @@ class StackedSignalService : AccessibilityService() {
             }
             main.removeCallbacks(tick)
             main.post(tick)
+            main.removeCallbacks(clusterTick)
+            main.post(clusterTick)
             scheduleSample(800)
         } else {
             main.removeCallbacks(tick)
+            main.removeCallbacks(clusterTick)
             monitor?.stop()
             monitor = null
             removeOverlay()
-            shotExecutor.execute { SignalController.restore(this) }
+            shotExecutor.execute { if (!SignalPrefs.isHideOnly(this)) SignalController.restore(this) }
         }
     }
 
@@ -181,13 +194,14 @@ class StackedSignalService : AccessibilityService() {
         val w = (WINDOW_WIDTH_DP * d).toInt()
         p.width = w
         p.height = sbH
-        // 横向：默认贴着原来系统信号的右边缘；如果右侧图标（网速、Wi-Fi 等）更靠左，就挪到它左边。
+        // 横向：贴在右侧图标（网速、闹钟、Wi-Fi 等）最左边那个的左边；找不到就用原来系统信号的右边缘。
         val defaultRight = screenW - RIGHT_EDGE_FROM_RIGHT_DP * d
         val cluster = clusterLeft
         var contentRight = defaultRight
         if (cluster != null) {
+            // 右侧图标位置会随充电闪电等变化，所以左右两个方向都跟着走；只防止跑出合理范围
             val beforeCluster = cluster - CLUSTER_GAP_DP * d
-            if (beforeCluster < defaultRight) contentRight = beforeCluster
+            if (beforeCluster > screenW * 0.5f && beforeCluster < screenW - 20 * d) contentRight = beforeCluster
         }
         // 窗口里内容右边缘距窗口右边 0.5dp
         p.x = (contentRight + 0.5f * d - w + SignalPrefs.dx(this) * d).toInt()
@@ -418,7 +432,9 @@ class StackedSignalService : AccessibilityService() {
         if (view == null) return
         val found = findRightClusterLeft()
         if (found == null) return
-        if (found != clusterLeft) {
+        val old = clusterLeft
+        // 网速文字宽度会随数值变化 1~2px，小于 3px 的抖动不动，免得图标来回抖
+        if (old == null || kotlin.math.abs(found - old) >= CLUSTER_JITTER_PX) {
             clusterLeft = found
             val msg = "right cluster left=$found"
             if (msg != lastClusterLog) { lastClusterLog = msg; Log.i(TAG, msg) }
@@ -459,7 +475,8 @@ class StackedSignalService : AccessibilityService() {
         if (SignalController.hasWriteSecure(this)) {
             SignalController.restoreDirectOnly(this)
         } else {
-            Thread { SignalController.restore(applicationContext) }.start()
+            // 「隐藏信号」模式下无障碍服务被关掉是正常的，不要把信号恢复出来
+            Thread { if (!SignalPrefs.isHideOnly(applicationContext)) SignalController.restore(applicationContext) }.start()
         }
         instance = null
         Log.i(TAG, "service torn down, signal restored")

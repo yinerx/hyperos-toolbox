@@ -43,6 +43,8 @@ object SignalWatchdog {
     /** 立即能判断的情况直接处理；需要等服务起来的，返回 true 表示要稍后再查。 */
     private fun checkNow(c: Context, final: Boolean): Boolean {
         if (!SignalPrefs.isHiddenByUs(c)) return false
+        // 「隐藏信号」模式本来就不画叠放信号，不能当成异常去恢复
+        if (SignalPrefs.isHideOnly(c)) return false
         val reason = when {
             !SignalPrefs.isEnabled(c) -> "功能已关闭"
             !SignalController.isServiceEnabled(c) -> "无障碍服务没开"

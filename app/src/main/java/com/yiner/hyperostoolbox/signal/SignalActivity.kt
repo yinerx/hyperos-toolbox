@@ -197,6 +197,8 @@ class SignalActivity : ComponentActivity() {
         io.execute {
             val msg = try {
                 SignalController.readBlacklist(this)
+                // 「隐藏信号」模式开着时先关掉并恢复原值，两种模式不会抢着改
+                if (SignalPrefs.isHideOnly(this)) SignalController.disableHideOnly(this)
                 SignalPrefs.setLastError(this, null)
                 SignalPrefs.setEnabled(this, true)
                 val running = StackedSignalService.instance

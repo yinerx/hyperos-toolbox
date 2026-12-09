@@ -18,6 +18,13 @@ class SignalHelpersTest {
         assertFalse(IconBlacklist.hidesMobile("rotate,ime,mobile_hd"))
     }
 
+    @Test fun blacklistHideOnlyTokens() {
+        assertEquals("rotate,ime,mobile", IconBlacklist.withTokens("rotate,ime", listOf("mobile")))
+        assertEquals("rotate,ime,mobile,wifi", IconBlacklist.withTokens("rotate,ime", listOf("mobile", "wifi")))
+        assertEquals("wifi,mobile", IconBlacklist.withTokens("wifi", listOf("mobile", "wifi")))
+        assertEquals("mobile", IconBlacklist.withTokens(null, listOf("mobile")))
+    }
+
     @Test fun a11yAppendsWithoutClobbering() {
         val ours = "com.yiner.hyperostoolbox/com.yiner.hyperostoolbox.signal.StackedSignalService"
         val short = "com.yiner.hyperostoolbox/.signal.StackedSignalService"

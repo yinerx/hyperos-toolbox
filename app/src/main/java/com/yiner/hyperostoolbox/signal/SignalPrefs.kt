@@ -17,6 +17,8 @@ object SignalPrefs {
     const val KEY_DY = "dy"
     const val KEY_SHOW_LABEL = "show_label_v2"
     private const val KEY_LAST_ERROR = "last_error"
+    private const val KEY_HIDE_ONLY = "hide_only"
+    private const val KEY_HIDE_WIFI = "hide_wifi"
 
     /** 原值是「没有设置过」时存这个标记，恢复时删除这个设置项。 */
     const val UNSET = "\u0000unset"
@@ -50,6 +52,12 @@ object SignalPrefs {
             .putBoolean(KEY_HIDDEN, false)
             .commit()
     }
+
+    /** 「隐藏信号」模式：只改 icon_blacklist，不画叠放信号，也不需要无障碍服务。 */
+    fun isHideOnly(c: Context) = prefs(c).getBoolean(KEY_HIDE_ONLY, false)
+    fun setHideOnly(c: Context, v: Boolean) = prefs(c).edit().putBoolean(KEY_HIDE_ONLY, v).commit()
+    fun hideWifi(c: Context) = prefs(c).getBoolean(KEY_HIDE_WIFI, false)
+    fun setHideWifi(c: Context, v: Boolean) = prefs(c).edit().putBoolean(KEY_HIDE_WIFI, v).commit()
 
     fun addedA11y(c: Context) = prefs(c).getBoolean(KEY_ADDED_A11Y, false)
     fun setAddedA11y(c: Context, v: Boolean) = prefs(c).edit().putBoolean(KEY_ADDED_A11Y, v).commit()

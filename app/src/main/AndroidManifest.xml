@@ -89,6 +89,12 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
+            android:name=".signal.HideSignalActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
             android:name=".screenshot.ClipboardBridgeActivity"
             android:excludeFromRecents="true"
             android:exported="false"

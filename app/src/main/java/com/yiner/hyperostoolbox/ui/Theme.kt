@@ -106,3 +106,13 @@ val SignalIcon: ImageVector by lazy {
         moveTo(18.5f, 19.5f); lineTo(18.5f, 14f)
     }
 }
+
+val HideSignalIcon: ImageVector by lazy {
+    strokeIcon("HideSignal") {
+        moveTo(5f, 19f); lineTo(5f, 17f)
+        moveTo(9.5f, 19f); lineTo(9.5f, 14f)
+        moveTo(14f, 19f); lineTo(14f, 10f)
+        moveTo(18.5f, 19f); lineTo(18.5f, 6f)
+        moveTo(3.5f, 3.5f); lineTo(20.5f, 20.5f)
+    }
+}
