@@ -37,7 +37,7 @@ class StackedSignalView(context: Context) : View(context) {
     // 比例：柱宽 w；柱高 1、1.5、2、2.6 倍 w，底部对齐；下排圆点直径等于 w，每根柱子下面一个。
     private val w get() = 2.7f * d
     private val colGap get() = 0.65f * w
-    private val rowGap get() = 0.9f * w
+    private val rowGap get() = 0.35f * w
     private val heights = floatArrayOf(1f, 1.5f, 2f, 2.6f)
     private val barsH get() = 2.6f * w
     private val totalW get() = 4 * w + 3 * colGap

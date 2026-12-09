@@ -39,7 +39,11 @@ class StackedSignalService : AccessibilityService() {
         /** 小米 15 Pro 实测：系统信号右边缘在 x=1126px（宽 1440、600dpi），中心 y=89px。换成 dp。 */
         private val SHADE_TITLES = listOf("NotificationShade", "StatusBar", "ControlCenter", "控制中心", "通知")
         const val RIGHT_EDGE_FROM_RIGHT_DP = 82.9f
-        const val CENTER_Y_DP = 23.7f
+        /**
+         * 测不到系统图标时的默认中心，按状态栏高度的比例。
+         * 小米 15 Pro：状态栏 169px，系统图标容器 system_icons_container 在 38..146，中心 92 → 0.544。
+         */
+        const val DEFAULT_CENTER_RATIO = 0.544f
         const val WINDOW_WIDTH_DP = 40f
     }
 
@@ -76,6 +80,8 @@ class StackedSignalService : AccessibilityService() {
         override fun run() {
             if (view != null) checkWindows()
             updateVisibility()
+            // 系统图标高度会切换，定期重新测一次位置
+            scheduleSample(0)
             main.postDelayed(this, 5_000)
         }
     }
@@ -172,7 +178,9 @@ class StackedSignalService : AccessibilityService() {
         p.height = sbH
         p.x = (screenW - RIGHT_EDGE_FROM_RIGHT_DP * d - w + SignalPrefs.dx(this) * d).toInt()
         p.y = 0
-        v.centerY = (CENTER_Y_DP + SignalPrefs.dy(this)) * d
+        // 垂直位置：优先用截图实测的系统图标中心；测不到时按状态栏高度的比例放。
+        val base = detectedCenterY ?: (sbH * DEFAULT_CENTER_RATIO)
+        v.centerY = base + SignalPrefs.dy(this) * d
         v.showLabel = SignalPrefs.showLabel(this)
     }
 
@@ -277,6 +285,8 @@ class StackedSignalService : AccessibilityService() {
         main.postDelayed(sampleRunnable, delay)
     }
 
+    private var detectedCenterY: Float? = null
+
     private fun sampleNow() {
         val v = view ?: return
         if (v.alpha < 1f) return
@@ -285,26 +295,40 @@ class StackedSignalService : AccessibilityService() {
         lastShot = now
         val p = params ?: return
         val sbH = statusBarHeight()
+        val d = resources.displayMetrics.density
         val screenW = wm.currentWindowMetrics.bounds.width()
-        val x0 = (p.x + p.width + 6 * resources.displayMetrics.density).toInt()
-        val x1 = (screenW - 8 * resources.displayMetrics.density).toInt()
+        val x0 = (p.x + p.width + 6 * d).toInt()
+        // 只看到充电闪电左边，避开屏幕最右边可能出现的别的东西
+        val x1 = (screenW - 24 * d).toInt()
         if (x1 - x0 < 20) return
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, shotExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
-                    val color = try {
+                    var color: Int? = null
+                    var band: StatusBarIconBand.Band? = null
+                    try {
                         val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                         val sw = hw?.copy(Bitmap.Config.ARGB_8888, false)
                         hw?.recycle()
                         result.hardwareBuffer.close()
-                        val c = sw?.let { IconTint.estimate(it, x0, (sbH * 0.3f).toInt(), x1, (sbH * 0.78f).toInt()) }
-                        sw?.recycle()
-                        c
+                        if (sw != null) {
+                            color = IconTint.estimate(sw, x0, (sbH * 0.3f).toInt(), x1, (sbH * 0.78f).toInt())
+                            val l = x0.coerceIn(0, sw.width - 1)
+                            val r = x1.coerceIn(l + 1, sw.width)
+                            val h = sbH.coerceAtMost(sw.height)
+                            val px = IntArray((r - l) * h)
+                            sw.getPixels(px, 0, r - l, l, 0, r - l, h)
+                            // 系统图标高度约占状态栏的 0.28（小米 15 Pro：47/169）
+                            band = StatusBarIconBand.detect(px, r - l, h, (sbH * 0.15f).toInt(), (sbH * 0.6f).toInt())
+                            sw.recycle()
+                        }
                     } catch (e: Exception) {
                         Log.w(TAG, "sample failed", e)
-                        null
                     }
-                    if (color != null) main.post { view?.tint = color }
+                    main.post {
+                        if (color != null) view?.tint = color
+                        applyDetectedCenter(band)
+                    }
                 }
 
                 override fun onFailure(errorCode: Int) {
@@ -314,6 +338,22 @@ class StackedSignalService : AccessibilityService() {
         } catch (e: Exception) {
             Log.w(TAG, "takeScreenshot", e)
         }
+    }
+
+    private var lastBandLog = ""
+
+    private fun applyDetectedCenter(band: StatusBarIconBand.Band?) {
+        if (band == null) return
+        val c = band.center
+        val prev = detectedCenterY
+        if (prev != null && kotlin.math.abs(prev - c) < 0.75f) return
+        detectedCenterY = c
+        val msg = "icon band ${band.top}..${band.bottom} center=$c"
+        if (msg != lastBandLog) {
+            lastBandLog = msg
+            Log.i(TAG, msg)
+        }
+        relayout()
     }
 
     override fun onInterrupt() {}
@@ -364,7 +404,7 @@ object IconTint {
         return estimate(px)
     }
 
-    fun lum(c: Int) = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
+    fun lum(c: Int) = (0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)) / 255f
 
     private fun sat(c: Int): Float {
         val mx = maxOf(Color.red(c), Color.green(c), Color.blue(c))
