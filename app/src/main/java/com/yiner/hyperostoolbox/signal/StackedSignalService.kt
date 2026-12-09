@@ -39,12 +39,15 @@ class StackedSignalService : AccessibilityService() {
         /** 小米 15 Pro 实测：系统信号右边缘在 x=1126px（宽 1440、600dpi），中心 y=89px。换成 dp。 */
         private val SHADE_TITLES = listOf("NotificationShade", "StatusBar", "ControlCenter", "控制中心", "通知")
         const val RIGHT_EDGE_FROM_RIGHT_DP = 82.9f
+        private val STATUS_BAR_LAYOUT_KEYS = listOf("status_bar_show_network_speed", "status_bar_hide_icon_slot_name")
         /**
          * 测不到系统图标时的默认中心，按状态栏高度的比例。
          * 小米 15 Pro：状态栏 169px，系统图标容器 system_icons_container 在 38..146，中心 92 → 0.544。
          */
         const val DEFAULT_CENTER_RATIO = 0.544f
         const val WINDOW_WIDTH_DP = 40f
+        /** 叠放信号和右侧第一个系统图标（或网速）之间留的空隙 */
+        const val CLUSTER_GAP_DP = 3.5f
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -79,6 +82,7 @@ class StackedSignalService : AccessibilityService() {
     private val tick = object : Runnable {
         override fun run() {
             if (view != null) checkWindows()
+            updateHorizontal()
             updateVisibility()
             // 系统图标高度会切换，定期重新测一次位置
             scheduleSample(0)
@@ -93,6 +97,7 @@ class StackedSignalService : AccessibilityService() {
         wm = getSystemService(WindowManager::class.java)
         SignalPrefs.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener)
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, airplaneObserver)
+        for (k in STATUS_BAR_LAYOUT_KEYS) runCatching { contentResolver.registerContentObserver(Settings.System.getUriFor(k), false, statusBarLayoutObserver) }
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -176,7 +181,16 @@ class StackedSignalService : AccessibilityService() {
         val w = (WINDOW_WIDTH_DP * d).toInt()
         p.width = w
         p.height = sbH
-        p.x = (screenW - RIGHT_EDGE_FROM_RIGHT_DP * d - w + SignalPrefs.dx(this) * d).toInt()
+        // 横向：默认贴着原来系统信号的右边缘；如果右侧图标（网速、Wi-Fi 等）更靠左，就挪到它左边。
+        val defaultRight = screenW - RIGHT_EDGE_FROM_RIGHT_DP * d
+        val cluster = clusterLeft
+        var contentRight = defaultRight
+        if (cluster != null) {
+            val beforeCluster = cluster - CLUSTER_GAP_DP * d
+            if (beforeCluster < defaultRight) contentRight = beforeCluster
+        }
+        // 窗口里内容右边缘距窗口右边 0.5dp
+        p.x = (contentRight + 0.5f * d - w + SignalPrefs.dx(this) * d).toInt()
         p.y = 0
         // 垂直位置：优先用截图实测的系统图标中心；测不到时按状态栏高度的比例放。
         val base = detectedCenterY ?: (sbH * DEFAULT_CENTER_RATIO)
@@ -210,7 +224,56 @@ class StackedSignalService : AccessibilityService() {
         scheduleSample(450)
     }
 
-    private val windowCheck = Runnable { checkWindows(); updateVisibility() }
+
+
+    /**
+     * 从状态栏的无障碍节点里，找右侧系统图标（含网速文字）里最左边那个的左边缘。
+     * 小米 15 Pro 实测：网速 LinearLayout 1060..1133，Wi-Fi 1133..1208，电池 1208..1343，左边时钟 100..240。
+     */
+    private fun findRightClusterLeft(): Int? {
+        val sbH = statusBarHeight()
+        val screenW = wm.currentWindowMetrics.bounds.width()
+        val ws = try { windows } catch (_: Exception) { emptyList() }
+        var best: Int? = null
+        for (w in ws) {
+            if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
+            val wb = android.graphics.Rect()
+            w.getBoundsInScreen(wb)
+            if (wb.top != 0 || wb.height() !in (sbH * 8 / 10)..(sbH * 3 / 2)) continue
+            val root = runCatching { w.root }.getOrNull() ?: continue
+            val found = leftmostLeaf(root, 0, sbH, screenW, intArrayOf(0))
+            if (found != null && (best == null || found < best)) best = found
+        }
+        return best
+    }
+
+    private fun leftmostLeaf(
+        n: android.view.accessibility.AccessibilityNodeInfo, depth: Int, sbH: Int, screenW: Int, count: IntArray,
+    ): Int? {
+        if (count[0] > 150 || depth > 14) return null
+        count[0]++
+        var best: Int? = null
+        var hasChild = false
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            hasChild = true
+            val r = leftmostLeaf(c, depth + 1, sbH, screenW, count)
+            if (r != null && (best == null || r < best)) best = r
+        }
+        if (!hasChild && n.isVisibleToUser) {
+            val b = android.graphics.Rect()
+            n.getBoundsInScreen(b)
+            // 右侧、在状态栏里、不是整条状态栏那么宽
+            if (b.width() > 0 && b.height() > 0 && b.left > screenW * 0.55f && b.width() < screenW * 0.3f &&
+                b.top < sbH && b.bottom > 0
+            ) {
+                best = b.left
+            }
+        }
+        return best
+    }
+
+    private val windowCheck = Runnable { checkWindows(); updateVisibility(); updateHorizontal() }
 
     /** 通知栏 / 控制中心拉下来、锁屏界面：系统界面的大窗口出现时隐藏。 */
     private var lastWindowsLog = ""
@@ -340,6 +403,29 @@ class StackedSignalService : AccessibilityService() {
         }
     }
 
+    /** 网速显示、状态栏图标隐藏设置变化时，右侧图标位置可能变 */
+    private val statusBarLayoutObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            main.postDelayed({ updateHorizontal() }, 500)
+            main.postDelayed({ updateHorizontal() }, 2000)
+        }
+    }
+
+    private var clusterLeft: Int? = null
+    private var lastClusterLog = ""
+
+    private fun updateHorizontal() {
+        if (view == null) return
+        val found = findRightClusterLeft()
+        if (found == null) return
+        if (found != clusterLeft) {
+            clusterLeft = found
+            val msg = "right cluster left=$found"
+            if (msg != lastClusterLog) { lastClusterLog = msg; Log.i(TAG, msg) }
+            relayout()
+        }
+    }
+
     private var lastBandLog = ""
 
     private fun applyDetectedCenter(band: StatusBarIconBand.Band?) {
@@ -364,6 +450,7 @@ class StackedSignalService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         runCatching { SignalPrefs.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener) }
         runCatching { contentResolver.unregisterContentObserver(airplaneObserver) }
+        runCatching { contentResolver.unregisterContentObserver(statusBarLayoutObserver) }
         runCatching { unregisterReceiver(screenReceiver) }
         monitor?.stop()
         monitor = null
