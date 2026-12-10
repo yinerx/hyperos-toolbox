@@ -256,7 +256,6 @@ internal fun HomeScreen(
             CardDivider(indent = true)
             ListRow(
                 title = "控制中心磁贴",
-                subtitle = "「长按电源」按保存的顺序轮换助理",
                 icon = TileIcon,
                 iconColor = GroupColors.assistant,
                 onClick = { onOpen(TileActivity::class.java) },
@@ -267,7 +266,6 @@ internal fun HomeScreen(
         SectionCard {
             ListRow(
                 title = "截图后复制",
-                subtitle = "截完直接去聊天框粘贴",
                 icon = ScreenshotIcon,
                 iconColor = GroupColors.screenshot,
                 value = sum.screenshot.text,
