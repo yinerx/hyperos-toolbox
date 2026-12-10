@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import com.yiner.hyperostoolbox.assistant.AppScreen
+import com.yiner.hyperostoolbox.assistant.AssistantUiState
 import com.yiner.hyperostoolbox.permissions.PermissionStatus
 import com.yiner.hyperostoolbox.permissions.PermissionsScreen
 import com.yiner.hyperostoolbox.permissions.PermissionsUiState
@@ -116,8 +118,26 @@ class UiScreenshotsTest {
                 ),
             ),
             onBack = {}, onShizuku = {}, onWriteSecure = {}, onOneTap = {}, onPhone = {}, onA11y = {},
-            onImages = {}, onNotifications = {}, onAutoStart = {}, onBattery = {}, onInstall = {},
+            onImages = {}, onNotifications = {}, onAutoStart = {}, onBattery = {}, onInstall = {}, onOverlay = {},
         )
+    }
+
+    @Test
+    fun assistant() = shot("assistant", 1500) {
+        AppScreen(
+            state = AssistantUiState(shizukuRunning = true, shizukuGranted = true),
+            onMove = { _, _ -> }, onSave = {}, onRestore = {}, onPermissions = {}, onBack = {},
+        )
+    }
+
+    @Test
+    fun keepAwake() = shot("keep-awake", 1250) {
+        com.yiner.hyperostoolbox.keepawake.KeepAwakeScreen(overlayOk = true, onBack = {}, onPermissions = {})
+    }
+
+    @Test
+    fun tile() = shot("tile", 760) {
+        com.yiner.hyperostoolbox.assistant.TileScreen(order = listOf("Gemini", "Grok Bot", "ChatGPT", "小爱同学"), onBack = {}, onOpenOrder = {})
     }
 
     @Test

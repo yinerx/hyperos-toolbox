@@ -89,6 +89,7 @@ object HyperOsKeepAlive {
             add("允许后台运行" to "appops set $pkg RUN_ANY_IN_BACKGROUND allow")
             add("允许写剪贴板" to "appops set $pkg WRITE_CLIPBOARD allow")
             add("小米自启动" to "appops set $pkg 10008 allow")
+            add("显示在其他应用上层" to "appops set $pkg SYSTEM_ALERT_WINDOW allow")
         }
         return steps.map { (label, cmd) ->
             try {

@@ -85,6 +85,7 @@ class PermissionsActivity : ComponentActivity() {
                     onAutoStart = { if (!HyperOsKeepAlive.openAutoStart(this)) toast("打不开自启动设置，请到「设置 → 应用设置 → 应用管理」里手动找") },
                     onBattery = { if (!HyperOsKeepAlive.openBatteryPolicy(this)) toast("打不开省电策略设置") },
                     onInstall = { openInstallSources() },
+                    onOverlay = { openOverlaySettings() },
                 )
             }
         }
@@ -198,6 +199,14 @@ class PermissionsActivity : ComponentActivity() {
         }
     }
 
+    private fun openOverlaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            HyperOsKeepAlive.openAppDetails(this)
+        }
+    }
+
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private companion object {
@@ -219,6 +228,7 @@ internal fun PermissionsScreen(
     onAutoStart: () -> Unit,
     onBattery: () -> Unit,
     onInstall: () -> Unit,
+    onOverlay: () -> Unit,
 ) {
     val s = state.status
     val pending = s.pending
@@ -264,8 +274,8 @@ internal fun PermissionsScreen(
                 title = "一键放行",
                 subtitle = when {
                     !s.shizukuRunning -> "Shizuku 没在运行，先在 Shizuku 里启动服务"
-                    !s.shizukuGranted -> "会先请求 Shizuku 授权，再自动授予图片和通知权限、加入电池白名单、允许后台运行和自启动"
-                    else -> "自动授予图片和通知权限、加入电池白名单、允许后台运行和自启动"
+                    !s.shizukuGranted -> "会先请求 Shizuku 授权，再自动授予图片和通知权限、加入电池白名单、允许后台运行和自启动、允许显示在其他应用上层"
+                    else -> "自动授予图片和通知权限、加入电池白名单、允许后台运行和自启动、允许显示在其他应用上层"
                 },
                 actionLabel = if (s.shizukuRunning) "执行" else null,
                 onAction = onOneTap,
@@ -342,6 +352,17 @@ internal fun PermissionsScreen(
             )
         }
         FootNote("澎湃 OS 会清理后台服务。截图复制要这两项都设好，锁屏、清后台、重启后才能一直生效；叠放信号靠无障碍服务，设好后重启能更快恢复。")
+
+        SectionTitle("保持常亮")
+        SectionCard {
+            SettingRow(
+                title = "显示在其他应用上层",
+                subtitle = if (s.overlay) "已允许，保持常亮用一个看不见的 1 像素窗口让屏幕不熄灭" else "保持常亮需要它，只放一个看不见的 1 像素窗口，不会挡住任何内容",
+                ok = s.overlay,
+                actionLabel = if (s.overlay) null else "去授权",
+                onAction = onOverlay,
+            )
+        }
 
         SectionTitle("更新")
         SectionCard {

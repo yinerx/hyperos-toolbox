@@ -265,7 +265,7 @@ internal fun AppScreen(
     }
 
     ToolboxPage(
-        title = "助理与快捷",
+        title = "长按电源键助理",
         onBack = onBack,
         subtitle = hint,
         bottomBar = {
@@ -343,15 +343,6 @@ internal fun AppScreen(
         }
         FootNote("按住右侧手柄拖动，把更优先的助理放到最上面。点保存后，会立刻切到最上面的助理，控制中心磁贴也会按这个顺序轮换。不想改的话，点还原即可。")
 
-        SectionTitle("控制中心磁贴")
-        SectionCard {
-            ListRow(
-                title = "长按电源",
-                subtitle = stringResource(R.string.tile_help),
-                icon = TileIcon,
-                iconColor = GroupColors.assistant,
-            )
-        }
     }
 }
 

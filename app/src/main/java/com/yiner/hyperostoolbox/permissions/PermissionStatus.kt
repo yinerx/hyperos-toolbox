@@ -26,6 +26,7 @@ data class PermissionStatus(
     val notifications: Boolean = false,
     val ignoringBattery: Boolean = false,
     val canInstall: Boolean = false,
+    val overlay: Boolean = false,
     val stackedOn: Boolean = false,
     val screenshotOn: Boolean = false,
 ) {
@@ -54,6 +55,7 @@ data class PermissionStatus(
                 ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
             ignoringBattery = HyperOsKeepAlive.isIgnoringBatteryOptimizations(c),
             canInstall = c.packageManager.canRequestPackageInstalls(),
+            overlay = android.provider.Settings.canDrawOverlays(c),
             stackedOn = SignalPrefs.isEnabled(c),
             screenshotOn = ScreenshotPrefs.isEnabled(c),
         )

@@ -234,3 +234,19 @@ val TileIcon: ImageVector by lazy {
         moveTo(14f, 14f); lineTo(20f, 14f); lineTo(20f, 20f); lineTo(14f, 20f); close()
     }
 }
+
+/** 太阳：保持常亮。 */
+val SunIcon: ImageVector by lazy {
+    strokeIcon("Sun") {
+        moveTo(12f, 8f)
+        arcTo(4f, 4f, 0f, true, true, 11.99f, 8f)
+        moveTo(12f, 2.5f); lineTo(12f, 4.5f)
+        moveTo(12f, 19.5f); lineTo(12f, 21.5f)
+        moveTo(2.5f, 12f); lineTo(4.5f, 12f)
+        moveTo(19.5f, 12f); lineTo(21.5f, 12f)
+        moveTo(5.3f, 5.3f); lineTo(6.7f, 6.7f)
+        moveTo(17.3f, 17.3f); lineTo(18.7f, 18.7f)
+        moveTo(5.3f, 18.7f); lineTo(6.7f, 17.3f)
+        moveTo(17.3f, 6.7f); lineTo(18.7f, 5.3f)
+    }
+}

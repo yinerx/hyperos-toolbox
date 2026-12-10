@@ -14,6 +14,10 @@
     <string name="screenshot_watching">正在等新截图，截完就能直接粘贴</string>
     <string name="screenshot_copied_at">%1$s 的截图已复制，可以去粘贴了</string>
     <string name="screenshot_stop">关闭</string>
+    <string name="keep_awake_title">保持常亮</string>
+    <string name="keep_awake_channel">保持常亮</string>
+    <string name="keep_awake_channel_desc">开着保持常亮时显示的常驻通知</string>
+    <string name="keep_awake_stop">关闭</string>
     <string name="signal_a11y_label">叠放双卡信号</string>
     <string name="signal_a11y_desc">在状态栏原来系统信号的位置画 iOS 风格的叠放双卡信号。只读取窗口位置和状态栏一小块截图来判断该不该显示、用什么颜色，不读取也不上传任何内容。关闭本服务会自动恢复系统信号。</string>
 </resources>

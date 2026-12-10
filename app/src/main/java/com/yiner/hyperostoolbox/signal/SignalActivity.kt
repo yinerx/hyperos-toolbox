@@ -218,6 +218,8 @@ class SignalActivity : ComponentActivity() {
             }
             runOnUiThread {
                 refresh(msg)
+                // 无障碍服务是系统异步拉起的，稍后再读一次状态，不然会一直写「等待启动」
+                window.decorView.postDelayed({ if (!isDestroyed) refresh(ui.value.message) }, 1500L)
                 if (msg.startsWith("请在系统")) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }

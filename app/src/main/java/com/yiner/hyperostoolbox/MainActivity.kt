@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yiner.hyperostoolbox.assistant.AssistantActivity
+import com.yiner.hyperostoolbox.assistant.TileActivity
+import com.yiner.hyperostoolbox.keepawake.KeepAwakeActivity
 import com.yiner.hyperostoolbox.permissions.PermissionsActivity
 import com.yiner.hyperostoolbox.screenshot.ScreenshotActivity
 import com.yiner.hyperostoolbox.signal.SignalActivity
@@ -47,6 +49,8 @@ import com.yiner.hyperostoolbox.ui.SectionTitle
 import com.yiner.hyperostoolbox.ui.ShieldIcon
 import com.yiner.hyperostoolbox.ui.SignalIcon
 import com.yiner.hyperostoolbox.ui.TileIcon
+import com.yiner.hyperostoolbox.ui.SunIcon
+import com.yiner.hyperostoolbox.keepawake.KeepAwake
 import com.yiner.hyperostoolbox.ui.Tone
 import com.yiner.hyperostoolbox.ui.Toolbox
 import com.yiner.hyperostoolbox.ui.ToolboxPage
@@ -242,11 +246,20 @@ internal fun HomeScreen(
             )
             CardDivider(indent = true)
             ListRow(
+                title = "保持常亮",
+                icon = SunIcon,
+                iconColor = GroupColors.assistant,
+                value = if (KeepAwake.active) KeepAwake.statusText() else "已关闭",
+                valueTone = if (KeepAwake.active) Tone.Accent else Tone.Normal,
+                onClick = { onOpen(KeepAwakeActivity::class.java) },
+            )
+            CardDivider(indent = true)
+            ListRow(
                 title = "控制中心磁贴",
                 subtitle = "「长按电源」按保存的顺序轮换助理",
                 icon = TileIcon,
                 iconColor = GroupColors.assistant,
-                onClick = { onOpen(AssistantActivity::class.java) },
+                onClick = { onOpen(TileActivity::class.java) },
             )
         }
 
