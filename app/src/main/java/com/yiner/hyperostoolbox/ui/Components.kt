@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -355,4 +357,41 @@ fun StatusDot(ok: Boolean) {
             .clip(RoundedCornerShape(4.dp))
             .background(if (ok) Toolbox.colors.ok else Toolbox.colors.warn),
     )
+}
+
+/**
+ * 实色单选：一排等宽的选项，选中的填主色、文字反白，其它是中性底。不用玻璃。
+ * selectedIndex = -1 表示都不选中。
+ */
+@Composable
+fun SegmentedChoice(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val c = Toolbox.colors
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { i, label ->
+            val selected = i == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) c.accent else if (c.dark) Color(0xFF26312C) else Color(0xFFEEF3F0))
+                    .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(i) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) (if (c.dark) Color(0xFF05241B) else Color.White) else c.text,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }

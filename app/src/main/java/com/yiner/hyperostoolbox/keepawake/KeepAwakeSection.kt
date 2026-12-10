@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.yiner.hyperostoolbox.ui.CardDivider
 import com.yiner.hyperostoolbox.ui.FootNote
 import com.yiner.hyperostoolbox.ui.GlassButton
+import com.yiner.hyperostoolbox.ui.SegmentedChoice
 import com.yiner.hyperostoolbox.ui.GroupColors
 import com.yiner.hyperostoolbox.ui.ListRow
 import com.yiner.hyperostoolbox.ui.SectionCard
@@ -55,16 +56,14 @@ fun KeepAwakeSection(
             valueTone = if (active) Tone.Accent else Tone.Normal,
         )
         CardDivider(indent = true)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        SegmentedChoice(
+            options = KeepAwakeOption.entries.map { it.label },
+            selectedIndex = if (active) KeepAwakeOption.entries.indexOfFirst { it.minutes == KeepAwake.activeMinutes } else -1,
+            onSelect = { onPick(KeepAwakeOption.entries[it]) },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = if (active) 8.dp else 14.dp),
-        ) {
-            KeepAwakeOption.entries.forEach { opt ->
-                GlassButton(opt.label, { onPick(opt) }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp))
-            }
-        }
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = if (active) 12.dp else 14.dp),
+        )
         if (active) {
             Row(
                 modifier = Modifier

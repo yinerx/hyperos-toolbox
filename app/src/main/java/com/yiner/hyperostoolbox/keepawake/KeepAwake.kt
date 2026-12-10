@@ -5,6 +5,7 @@ import android.content.Context
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,9 +31,14 @@ object KeepAwake {
     var endsAt by mutableLongStateOf(0L)
         private set
 
-    internal fun set(active: Boolean, endsAt: Long) {
+    /** 当前选中的时长（分钟，0 = 不限时）。没开时为 -1，表示都不选中。 */
+    var activeMinutes by mutableIntStateOf(-1)
+        private set
+
+    internal fun set(active: Boolean, endsAt: Long, minutes: Int = -1) {
         this.active = active
         this.endsAt = if (active) endsAt else 0L
+        this.activeMinutes = if (active) minutes else -1
     }
 
     fun remainingMs(now: Long = System.currentTimeMillis()): Long =
@@ -68,6 +74,7 @@ object KeepAwake {
 
     /** 让系统重新读一遍磁贴。 */
     internal fun refreshTile(context: Context) {
+        KeepAwakeTileService.current?.refreshNow()
         try {
             TileService.requestListeningState(context, ComponentName(context, KeepAwakeTileService::class.java))
         } catch (_: Exception) {

@@ -58,7 +58,7 @@ class KeepAwakeService : Service() {
             return START_NOT_STICKY
         }
         if (minutes > 0) main.postDelayed(expire, minutes * 60_000L)
-        KeepAwake.set(true, endsAt)
+        KeepAwake.set(true, endsAt, minutes)
         KeepAwake.refreshTile(this)
         Log.i(TAG, "keep awake on, minutes=$minutes")
         // 被系统杀掉后不自动重启：重启后常亮就该是关的。

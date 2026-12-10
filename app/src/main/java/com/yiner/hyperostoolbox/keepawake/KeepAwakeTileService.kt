@@ -32,12 +32,14 @@ class KeepAwakeTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         listening = true
+        current = this
         main.removeCallbacks(tick)
         tick.run()
     }
 
     override fun onStopListening() {
         listening = false
+        if (current === this) current = null
         main.removeCallbacks(tick)
         super.onStopListening()
     }
@@ -86,6 +88,9 @@ class KeepAwakeTileService : TileService() {
         }
     }
 
+    /** 控制中心正开着时，服务状态一变就立刻刷新磁贴。 */
+    fun refreshNow() = main.post { if (listening) render() }
+
     private fun render(forceOff: Boolean = false) {
         val tile = qsTile ?: return
         val on = KeepAwake.active && !forceOff
@@ -93,5 +98,10 @@ class KeepAwakeTileService : TileService() {
         tile.subtitle = if (on) KeepAwake.statusText() else null
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
+    }
+
+    companion object {
+        @Volatile
+        var current: KeepAwakeTileService? = null
     }
 }

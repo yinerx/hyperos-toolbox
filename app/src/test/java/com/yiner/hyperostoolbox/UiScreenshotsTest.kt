@@ -136,6 +136,18 @@ class UiScreenshotsTest {
     }
 
     @Test
+    fun keepAwakeActive() {
+        com.yiner.hyperostoolbox.keepawake.KeepAwake.set(true, System.currentTimeMillis() + 30 * 60_000L - 1_000L, 30)
+        try {
+            shot("keep-awake-active", 1250) {
+                com.yiner.hyperostoolbox.keepawake.KeepAwakeScreen(overlayOk = true, onBack = {}, onPermissions = {})
+            }
+        } finally {
+            com.yiner.hyperostoolbox.keepawake.KeepAwake.set(false, 0L)
+        }
+    }
+
+    @Test
     fun tile() = shot("tile", 760) {
         com.yiner.hyperostoolbox.assistant.TileScreen(order = listOf("Gemini", "Grok Bot", "ChatGPT", "小爱同学"), onBack = {}, onOpenOrder = {})
     }
