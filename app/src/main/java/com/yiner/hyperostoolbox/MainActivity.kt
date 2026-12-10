@@ -191,7 +191,7 @@ internal fun HomeScreen(
     var menu by remember { mutableStateOf(false) }
     ToolboxPage(
         title = "杏菜的口袋",
-        subtitle = "杏菜的口袋，给小米 15 Pro 准备的小工具。",
+        subtitle = "给银耳的小米 15 Pro 准备的小工具",
         actions = {
             Box {
                 GlassIconButton(MoreIcon, contentDescription = "更多", onClick = { menu = true })
