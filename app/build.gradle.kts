@@ -40,8 +40,8 @@ android {
         applicationId = "com.yiner.hyperostoolbox"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.2.0"
         buildConfigField("String", "GITHUB_REPO", "\"yinerx/hyperos-toolbox\"")
     }
 
@@ -82,6 +82,12 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // 截图测试：./gradlew :app:testDebugUnitTest -Pscreenshots=<输出目录>
+            it.systemProperty("screenshots.dir", (project.findProperty("screenshots") as String?) ?: "")
+            it.maxHeapSize = "2g"
+        }
     }
 
     buildFeatures {
@@ -110,4 +116,7 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

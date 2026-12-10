@@ -5,72 +5,60 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yiner.hyperostoolbox.assistant.ShizukuShell
-import com.yiner.hyperostoolbox.screenshot.HyperOsKeepAlive
-import com.yiner.hyperostoolbox.ui.BackIcon
+import com.yiner.hyperostoolbox.permissions.PermissionsActivity
 import com.yiner.hyperostoolbox.ui.CardDivider
+import com.yiner.hyperostoolbox.ui.FootNote
+import com.yiner.hyperostoolbox.ui.GlassButton
+import com.yiner.hyperostoolbox.ui.ListRow
+import com.yiner.hyperostoolbox.ui.NoteText
+import com.yiner.hyperostoolbox.ui.RadioRow
 import com.yiner.hyperostoolbox.ui.SectionCard
 import com.yiner.hyperostoolbox.ui.SectionTitle
 import com.yiner.hyperostoolbox.ui.SettingRow
+import com.yiner.hyperostoolbox.ui.SwitchRow
+import com.yiner.hyperostoolbox.ui.Tone
+import com.yiner.hyperostoolbox.ui.ToolboxPage
 import com.yiner.hyperostoolbox.ui.ToolboxTheme
 import rikka.shizuku.Shizuku
 import java.util.Locale
 import java.util.concurrent.Executors
 
+/** 状态栏信号的三种显示方式，三选一。 */
+enum class SignalMode { System, Stacked, Hidden }
+
 data class SignalUiState(
-    val enabled: Boolean = false,
+    val mode: SignalMode = SignalMode.System,
     val hiddenByUs: Boolean = false,
     val phone: Boolean = false,
     val writeSecure: Boolean = false,
-    val shizukuRunning: Boolean = false,
-    val shizukuGranted: Boolean = false,
     val serviceOn: Boolean = false,
     val serviceRunning: Boolean = false,
     val showLabel: Boolean = false,
     val dx: Float = 0f,
     val dy: Float = 0f,
-    val ignoringBattery: Boolean = false,
+    val hideWifi: Boolean = false,
     val message: String? = null,
     val error: String? = null,
     val busy: Boolean = false,
 )
 
+/**
+ * 状态栏信号：显示系统信号 / 叠放双卡信号 / 隐藏信号。
+ * 叠放和隐藏共用同一份 icon_blacklist 原值记录，切换时先恢复再改，逻辑都在 [SignalController] 里。
+ */
 class SignalActivity : ComponentActivity() {
     private val ui = mutableStateOf(SignalUiState())
     private val io = Executors.newSingleThreadExecutor()
@@ -81,7 +69,7 @@ class SignalActivity : ComponentActivity() {
         refresh()
         if (enableAfterPhone) {
             enableAfterPhone = false
-            if (ok) turnOn() else refresh("没有「电话」权限读不到信号强度，开不了。可以到应用设置里手动允许。")
+            if (ok) turnOn() else refresh("没有「电话」权限读不到信号强度，开不了。可以到「权限与服务」里手动允许。")
         }
     }
 
@@ -102,16 +90,13 @@ class SignalActivity : ComponentActivity() {
                 SignalScreen(
                     state = ui.value,
                     onBack = { finish() },
-                    onToggle = { on -> if (on) turnOn() else turnOff(force = false) },
+                    onMode = { selectMode(it) },
                     onRestore = { turnOff(force = true) },
-                    onPhone = { phoneLauncher.launch(Manifest.permission.READ_PHONE_STATE) },
-                    onWriteSecure = { grantWriteSecure(thenEnable = false) },
-                    onA11ySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                     onNudge = { x, y -> SignalPrefs.nudge(this, x, y); refresh(ui.value.message) },
                     onResetOffset = { SignalPrefs.resetOffset(this); refresh(ui.value.message) },
                     onShowLabel = { SignalPrefs.setShowLabel(this, it); refresh(ui.value.message) },
-                    onAutoStart = { if (!HyperOsKeepAlive.openAutoStart(this)) toast("打不开自启动设置") },
-                    onBattery = { if (!HyperOsKeepAlive.openBatteryPolicy(this)) toast("打不开省电策略设置") },
+                    onWifi = { setWifi(it) },
+                    onPermissions = { startActivity(Intent(this, PermissionsActivity::class.java)) },
                 )
             }
         }
@@ -133,25 +118,44 @@ class SignalActivity : ComponentActivity() {
         SignalWatchdog.check(this) { runOnUiThread { refresh(ui.value.message) } }
     }
 
+    private fun currentMode(): SignalMode = when {
+        SignalPrefs.isEnabled(this) -> SignalMode.Stacked
+        SignalPrefs.isHideOnly(this) -> SignalMode.Hidden
+        else -> SignalMode.System
+    }
+
     private fun refresh(message: String? = null, busy: Boolean = false) {
         ui.value = SignalUiState(
-            enabled = SignalPrefs.isEnabled(this),
+            mode = currentMode(),
             hiddenByUs = SignalPrefs.isHiddenByUs(this),
             phone = SignalController.hasPhonePermission(this),
             writeSecure = SignalController.hasWriteSecure(this),
-            shizukuRunning = ShizukuShell.isRunning(),
-            shizukuGranted = ShizukuShell.hasPermission(),
             serviceOn = SignalController.isServiceEnabled(this),
             serviceRunning = StackedSignalService.instance != null,
             showLabel = SignalPrefs.showLabel(this),
             dx = SignalPrefs.dx(this),
             dy = SignalPrefs.dy(this),
-            ignoringBattery = HyperOsKeepAlive.isIgnoringBatteryOptimizations(this),
+            hideWifi = SignalPrefs.hideWifi(this),
             message = message,
             error = SignalPrefs.lastError(this),
             busy = busy,
         )
     }
+
+    private fun selectMode(target: SignalMode) {
+        if (ui.value.busy) return
+        val now = currentMode()
+        when (target) {
+            SignalMode.Stacked -> if (now != SignalMode.Stacked) turnOn()
+            SignalMode.Hidden -> if (now != SignalMode.Hidden) hideOn()
+            SignalMode.System -> when {
+                now == SignalMode.Hidden -> hideOff()
+                now == SignalMode.Stacked || SignalPrefs.isHiddenByUs(this) -> turnOff(force = false)
+            }
+        }
+    }
+
+    // ---- 叠放双卡信号（原「叠放双卡信号」页的开关逻辑，未改动） ----
 
     /** 让 Shizuku 授予 WRITE_SECURE_SETTINGS。返回 true 表示已经有了。 */
     private fun grantWriteSecure(thenEnable: Boolean): Boolean {
@@ -174,7 +178,6 @@ class SignalActivity : ComponentActivity() {
             val msg = try {
                 SignalController.grantWriteSecureWithShizuku(this)
                 if (SignalController.hasWriteSecure(this)) null else "授权没有生效，请确认 Shizuku 正在运行后再试"
-
             } catch (e: Exception) {
                 "授权失败：${e.message}"
             }
@@ -229,219 +232,206 @@ class SignalActivity : ComponentActivity() {
         }
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    // ---- 隐藏信号（原「隐藏信号」页的开关逻辑，未改动） ----
+
+    /** 没有「修改安全设置」权限时，试着用 Shizuku 授予一次。返回 true 表示已经有了。 */
+    private fun ensureWriteSecure(): Boolean {
+        if (SignalController.hasWriteSecure(this)) return true
+        if (ShizukuShell.isRunning() && ShizukuShell.hasPermission()) {
+            SignalController.grantWriteSecureWithShizuku(this)
+            if (SignalController.hasWriteSecure(this)) return true
+        } else if (ShizukuShell.isRunning()) {
+            try { Shizuku.requestPermission(REQ_SHIZUKU_HIDE) } catch (_: Exception) {}
+        }
+        return false
+    }
+
+    private fun hideOn() {
+        val switching = SignalPrefs.isEnabled(this)
+        refresh("正在隐藏…", busy = true)
+        io.execute {
+            val msg = try {
+                if (!ensureWriteSecure() && !(ShizukuShell.isRunning() && ShizukuShell.hasPermission())) {
+                    "需要「修改安全设置」权限：先到「权限与服务」里授权一次，或在电脑上执行 adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
+                } else {
+                    SignalPrefs.setLastError(this, null)
+                    SignalController.enableHideOnly(this)
+                    SignalWatchdog.schedule(this)
+                    if (switching) "已隐藏信号，并关闭了叠放双卡信号" else "已隐藏信号"
+                }
+            } catch (e: Exception) {
+                SignalPrefs.setHideOnly(this, false)
+                "隐藏失败：${e.message}"
+            }
+            runOnUiThread { refresh(msg) }
+        }
+    }
+
+    private fun hideOff() {
+        refresh("正在恢复…", busy = true)
+        io.execute {
+            val ok = SignalController.disableHideOnly(this)
+            SignalWatchdog.schedule(this)
+            runOnUiThread { refresh(if (ok) "已恢复系统信号" else "恢复失败，请看上面的错误提示") }
+        }
+    }
+
+    private fun setWifi(v: Boolean) {
+        SignalPrefs.setHideWifi(this, v)
+        if (!SignalPrefs.isHideOnly(this)) {
+            refresh(ui.value.message)
+            return
+        }
+        refresh("正在应用…", busy = true)
+        io.execute {
+            val msg = try {
+                SignalController.applyHideOnly(this)
+                if (v) "已同时隐藏 Wi-Fi" else "已显示 Wi-Fi"
+            } catch (e: Exception) {
+                "应用失败：${e.message}"
+            }
+            runOnUiThread { refresh(msg) }
+        }
+    }
 
     private companion object {
         const val REQ_SHIZUKU = 3003
+        const val REQ_SHIZUKU_HIDE = 3004
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SignalScreen(
+internal fun SignalScreen(
     state: SignalUiState,
     onBack: () -> Unit,
-    onToggle: (Boolean) -> Unit,
+    onMode: (SignalMode) -> Unit,
     onRestore: () -> Unit,
-    onPhone: () -> Unit,
-    onWriteSecure: () -> Unit,
-    onA11ySettings: () -> Unit,
     onNudge: (Float, Float) -> Unit,
     onResetOffset: () -> Unit,
     onShowLabel: (Boolean) -> Unit,
-    onAutoStart: () -> Unit,
-    onBattery: () -> Unit,
+    onWifi: (Boolean) -> Unit,
+    onPermissions: () -> Unit,
 ) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("叠放双卡信号", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(BackIcon, contentDescription = "返回") } },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
-        },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-        ) {
-            Text(
-                text = if (state.enabled) "叠放双卡信号 - 已开启" else "叠放双卡信号 - 已关闭",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "开启后，状态栏里系统自带的两个信号图标会被隐藏，换成 iOS 那样上下叠放的双卡信号：上排竖条是卡 1，下排圆点是卡 2。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-
-            Spacer(Modifier.height(16.dp))
-            SectionCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("叠放双卡信号", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = when {
-                                state.enabled && state.serviceRunning -> "正在显示叠放信号"
-                                state.enabled -> "已开启，等待无障碍服务启动"
-                                state.hiddenByUs -> "系统信号仍被隐藏，点下面的按钮恢复"
-                                else -> "系统信号正常显示"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    Switch(checked = state.enabled, onCheckedChange = onToggle, enabled = !state.busy)
-                }
-            }
-
-            Button(
-                onClick = onRestore,
+    val stacked = state.mode == SignalMode.Stacked
+    val hidden = state.mode == SignalMode.Hidden
+    ToolboxPage(
+        title = "状态栏",
+        onBack = onBack,
+        subtitle = "选择状态栏移动信号的显示方式，三种方式只能选一种。",
+    ) {
+        SectionTitle("信号显示")
+        SectionCard {
+            RadioRow(
+                title = "显示系统信号",
+                subtitle = when {
+                    state.mode == SignalMode.System && state.hiddenByUs -> "系统信号仍被隐藏，点这里恢复"
+                    else -> "恢复系统原样，什么都不改"
+                },
+                selected = state.mode == SignalMode.System,
                 enabled = !state.busy,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .height(52.dp),
-            ) { Text("恢复系统信号", style = MaterialTheme.typography.titleMedium) }
+                onClick = { onMode(SignalMode.System) },
+            )
+            CardDivider(indent = true)
+            RadioRow(
+                title = "叠放双卡信号",
+                subtitle = when {
+                    stacked && state.serviceRunning -> "正在显示：上排竖条是卡 1，下排圆点是卡 2"
+                    stacked -> "已选择，等待无障碍服务启动"
+                    else -> "iOS 那样上下叠放：上排竖条是卡 1，下排圆点是卡 2"
+                },
+                selected = stacked,
+                enabled = !state.busy,
+                onClick = { onMode(SignalMode.Stacked) },
+            )
+            CardDivider(indent = true)
+            RadioRow(
+                title = "隐藏信号",
+                subtitle = "完全隐藏移动信号，不画任何图标，也不需要无障碍服务",
+                selected = hidden,
+                enabled = !state.busy,
+                onClick = { onMode(SignalMode.Hidden) },
+            )
+        }
 
-            val note = state.message ?: state.error
-            if (!note.isNullOrBlank()) {
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.message == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
+        val note = state.message ?: state.error
+        if (!note.isNullOrBlank()) NoteText(note, error = state.message == null)
 
-            SectionTitle("权限")
+        if (stacked) {
+            SectionTitle("叠放双卡信号")
             SectionCard {
-                SettingRow(
-                    title = "电话",
-                    subtitle = if (state.phone) "已允许，用来读取两张卡的信号强度" else "用来读取两张卡的信号强度，必须允许",
-                    ok = state.phone,
-                    actionLabel = if (state.phone) null else "去授权",
-                    onAction = onPhone,
+                SwitchRow(
+                    title = "显示网络类型",
+                    subtitle = "在信号左边显示数据卡的 5G、4G",
+                    checked = state.showLabel,
+                    onCheckedChange = onShowLabel,
                 )
                 CardDivider()
-                SettingRow(
-                    title = "修改安全设置",
-                    subtitle = when {
-                        state.writeSecure -> "已获得，隐藏和恢复系统信号都不再依赖 Shizuku"
-                        !state.shizukuRunning -> "需要 Shizuku 授予一次。先在 Shizuku 里启动服务"
-                        !state.shizukuGranted -> "需要 Shizuku 授予一次，点授权后在弹窗里允许"
-                        else -> "点授权，用 Shizuku 授予一次即可"
-                    },
-                    ok = state.writeSecure,
-                    actionLabel = if (state.writeSecure || !state.shizukuRunning) null else "授权",
-                    onAction = onWriteSecure,
-                )
-                CardDivider()
-                SettingRow(
-                    title = "无障碍服务",
-                    subtitle = when {
-                        state.serviceRunning -> "「叠放双卡信号」正在运行"
-                        state.serviceOn -> "已开启，等待系统启动服务"
-                        else -> "打开开关时会自动开启；也可以在系统无障碍设置里手动打开"
-                    },
-                    ok = state.serviceRunning,
-                    actionLabel = "设置",
-                    onAction = onA11ySettings,
-                )
-            }
-
-            SectionTitle("位置微调")
-            SectionCard {
-                SettingRow(
-                    title = "当前偏移",
+                ListRow(
+                    title = "位置微调",
                     subtitle = String.format(Locale.CHINA, "水平 %+.1f dp，垂直 %+.1f dp。每点一次移动 0.5 dp", state.dx, state.dy),
-                    actionLabel = "重置",
-                    onAction = onResetOffset,
+                    trailing = { GlassButton("重置", onResetOffset) },
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                 ) {
-                    NudgeButton("左移", Modifier.weight(1f)) { onNudge(-0.5f, 0f) }
-                    NudgeButton("右移", Modifier.weight(1f)) { onNudge(0.5f, 0f) }
-                    NudgeButton("上移", Modifier.weight(1f)) { onNudge(0f, -0.5f) }
-                    NudgeButton("下移", Modifier.weight(1f)) { onNudge(0f, 0.5f) }
+                    GlassButton("左移", { onNudge(-0.5f, 0f) }, Modifier.weight(1f))
+                    GlassButton("右移", { onNudge(0.5f, 0f) }, Modifier.weight(1f))
+                    GlassButton("上移", { onNudge(0f, -0.5f) }, Modifier.weight(1f))
+                    GlassButton("下移", { onNudge(0f, 0.5f) }, Modifier.weight(1f))
                 }
                 CardDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("显示网络类型", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        Text(
-                            "在信号左边显示数据卡的 5G、4G",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = state.showLabel, onCheckedChange = onShowLabel)
-                }
-            }
-
-            SectionTitle("HyperOS 后台保活")
-            Text(
-                text = "无障碍服务一般不会被清理，但建议也设好下面两项，重启后能更快恢复。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            SectionCard {
-                SettingRow(title = "1. 自启动", subtitle = "在打开的页面里把「自启动」打开", actionLabel = "去开启", onAction = onAutoStart)
+                ListRow(
+                    title = "电话权限",
+                    subtitle = "读取两张卡的信号强度",
+                    ok = state.phone,
+                    value = if (state.phone) "已允许" else "去处理",
+                    valueTone = if (state.phone) Tone.Normal else Tone.Warn,
+                    onClick = onPermissions,
+                )
                 CardDivider()
-                SettingRow(
-                    title = "2. 省电策略 → 无限制",
-                    subtitle = if (state.ignoringBattery) "已不受电池优化限制" else "在打开的页面里选「无限制」",
-                    ok = state.ignoringBattery,
-                    actionLabel = "去设置",
-                    onAction = onBattery,
+                ListRow(
+                    title = "无障碍服务",
+                    subtitle = "在原来系统信号的位置画叠放信号",
+                    ok = state.serviceRunning,
+                    value = when {
+                        state.serviceRunning -> "运行中"
+                        state.serviceOn -> "等待启动"
+                        else -> "去处理"
+                    },
+                    valueTone = if (state.serviceRunning) Tone.Normal else Tone.Warn,
+                    onClick = onPermissions,
                 )
             }
+        }
 
-            SectionTitle("说明")
-            Text(
-                text = "横屏、全屏应用、锁屏，以及下拉通知栏或控制中心时，叠放信号会暂时隐藏。\n" +
-                    "工具箱被关闭、无障碍服务被关或出错时，会自动恢复系统信号；看门狗每 15 分钟左右也会检查一次。\n" +
-                    "卸载工具箱之前，请先点「恢复系统信号」，否则系统信号会一直隐藏。万一忘了，重新安装工具箱再点一次恢复即可。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        SectionTitle(if (hidden) "隐藏信号" else "隐藏信号时可用")
+        SectionCard(enabled = hidden) {
+            SwitchRow(
+                title = "同时隐藏 Wi-Fi",
+                subtitle = "Wi-Fi 图标也一起藏起来，Wi-Fi 本身照常工作",
+                checked = state.hideWifi,
+                onCheckedChange = onWifi,
+                enabled = hidden && !state.busy,
             )
         }
-    }
-}
 
-@Composable
-private fun NudgeButton(label: String, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, shape = RoundedCornerShape(14.dp), modifier = modifier) { Text(label) }
+        SectionTitle("出问题时")
+        SectionCard {
+            SettingRow(
+                title = "恢复系统信号",
+                subtitle = "强制把系统信号放回来。卸载工具箱之前先点一次",
+                actionLabel = "恢复",
+                onAction = onRestore,
+                enabled = !state.busy,
+            )
+        }
+        FootNote(
+            "横屏、全屏应用、锁屏，以及下拉通知栏或控制中心时，叠放信号会暂时隐藏。\n" +
+                "工具箱被关闭、无障碍服务被关或出错时，会自动恢复系统信号；看门狗每 15 分钟左右也会检查一次。\n" +
+                "卸载工具箱之前，请先点「恢复系统信号」，否则系统信号会一直隐藏。万一忘了，重新安装工具箱再点一次恢复即可。",
+        )
+    }
 }

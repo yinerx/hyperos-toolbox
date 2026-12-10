@@ -88,24 +88,29 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import rikka.shizuku.Shizuku
 import com.yiner.hyperostoolbox.R
 import com.yiner.hyperostoolbox.ui.ToolboxTheme
+import com.yiner.hyperostoolbox.ui.CardDivider
+import com.yiner.hyperostoolbox.ui.FootNote
+import com.yiner.hyperostoolbox.ui.GlassButton
+import com.yiner.hyperostoolbox.ui.GroupColors
+import com.yiner.hyperostoolbox.ui.ListRow
+import com.yiner.hyperostoolbox.ui.NoteText
+import com.yiner.hyperostoolbox.ui.PowerIcon
+import com.yiner.hyperostoolbox.ui.SectionCard
+import com.yiner.hyperostoolbox.ui.SectionTitle
+import com.yiner.hyperostoolbox.ui.TileIcon
+import com.yiner.hyperostoolbox.ui.Tone
+import com.yiner.hyperostoolbox.ui.Toolbox
+import com.yiner.hyperostoolbox.ui.ToolboxPage
+import com.yiner.hyperostoolbox.permissions.PermissionsActivity
+import android.content.Intent
 import com.yiner.hyperostoolbox.ui.BackIcon
 import androidx.compose.material3.IconButton
 import kotlin.math.roundToInt
 
 class AssistantActivity : ComponentActivity() {
 
-    private val requestCodeShizuku = 1001
     private val ui = mutableStateOf(AssistantUiState())
 
-    private val permissionListener =
-        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == requestCodeShizuku) {
-                refresh()
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    toast("已授权 Shizuku")
-                }
-            }
-        }
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener { refresh() }
     private val binderDeadListener = Shizuku.OnBinderDeadListener { refresh() }
 
@@ -121,7 +126,7 @@ class AssistantActivity : ComponentActivity() {
                     onMove = { from, to -> moveDraft(from, to) },
                     onSave = { saveOrder() },
                     onRestore = { restoreOrder() },
-                    onRequestShizuku = { requestShizukuPermission() },
+                    onPermissions = { startActivity(Intent(this, PermissionsActivity::class.java)) },
                     onBack = { finish() },
                 )
             }
@@ -130,7 +135,6 @@ class AssistantActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListener(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
     }
@@ -142,7 +146,6 @@ class AssistantActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
     }
@@ -219,22 +222,6 @@ class AssistantActivity : ComponentActivity() {
         }
     }
 
-    private fun requestShizukuPermission() {
-        if (!ShizukuShell.isRunning()) {
-            toast("请先在 Shizuku 应用里启动服务")
-            return
-        }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            refresh()
-            return
-        }
-        try {
-            Shizuku.requestPermission(requestCodeShizuku)
-        } catch (e: Exception) {
-            toast(e.message ?: "无法弹出 Shizuku 授权")
-        }
-    }
-
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
@@ -256,26 +243,20 @@ data class AssistantUiState(
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppScreen(
+internal fun AppScreen(
     state: AssistantUiState,
     onMove: (Int, Int) -> Unit,
     onSave: () -> Unit,
     onRestore: () -> Unit,
-    onRequestShizuku: () -> Unit,
+    onPermissions: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val c = Toolbox.colors
     val currentName = state.current.assistant?.displayName ?: stringResource(R.string.current_unknown)
-    val currentLine = "当前长按电源键 - $currentName"
     val hint = when {
         state.current.assistant != null -> null
         else -> "还读不到当前助理，授权 Shizuku 后会自动刷新"
-    }
-    val shizukuText = when {
-        !state.shizukuRunning -> "Shizuku：未运行（请先打开 Shizuku 并激活）"
-        !state.shizukuGranted -> "Shizuku：未授权"
-        else -> "Shizuku：已授权"
     }
     val writeText = if (state.hasWrite) {
         "系统写入权限已授予，但仍改不了这个小米设置，切换仍需 Shizuku。重启后请重新激活 Shizuku。"
@@ -283,169 +264,92 @@ private fun AppScreen(
         "切换助理需要 Shizuku。重启后请重新激活 Shizuku。"
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(stringResource(R.string.assistant_title), fontWeight = FontWeight.SemiBold)
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(BackIcon, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
-        },
+    ToolboxPage(
+        title = "助理与快捷",
+        onBack = onBack,
+        subtitle = hint,
         bottomBar = {
-            Surface(tonalElevation = 2.dp, shadowElevation = 6.dp) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                if (state.dirty) {
+                    Text(
+                        text = "顺序尚未保存，磁贴仍会按上次保存的顺序轮换。",
+                        color = c.sub,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (state.dirty) {
-                        Text(
-                            text = "顺序尚未保存，磁贴仍会按上次保存的顺序轮换。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onRestore,
-                            enabled = state.dirty && !state.busy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Text("还原", style = MaterialTheme.typography.titleMedium)
-                        }
-                        Button(
-                            onClick = onSave,
-                            enabled = state.dirty && !state.busy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Text(
-                                if (state.dirty) "保存" else "已保存",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
+                    GlassButton("还原", onRestore, Modifier.weight(1f), enabled = state.dirty && !state.busy, height = 48.dp)
+                    GlassButton(
+                        if (state.dirty) "保存" else "已保存",
+                        onSave,
+                        Modifier.weight(1f),
+                        tinted = true,
+                        enabled = state.dirty && !state.busy,
+                        height = 48.dp,
+                    )
                 }
             }
         },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-        ) {
-            Text(
-                text = currentLine,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+    ) {
+        SectionTitle("长按电源键")
+        SectionCard {
+            ListRow(
+                title = "当前助理",
+                icon = PowerIcon,
+                iconColor = GroupColors.assistant,
+                value = currentName,
             )
-            if (!hint.isNullOrBlank()) {
+            CardDivider(indent = true)
+            ListRow(
+                title = "Shizuku",
+                subtitle = writeText,
+                ok = state.shizukuRunning && state.shizukuGranted,
+                value = when {
+                    !state.shizukuRunning -> "未运行"
+                    !state.shizukuGranted -> "未授权"
+                    else -> "已授权"
+                },
+                valueTone = if (state.shizukuRunning && state.shizukuGranted) Tone.Normal else Tone.Warn,
+                onClick = onPermissions,
+            )
+        }
+
+        if (!state.message.isNullOrBlank()) NoteText(state.message, error = state.messageIsError)
+
+        SectionTitle("轮换顺序")
+        SectionCard {
+            if (state.draft.isEmpty()) {
                 Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    text = "没有检测到可用的助理应用",
+                    color = c.text,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(20.dp),
                 )
-            }
-
-            if (!state.message.isNullOrBlank()) {
-                Text(
-                    text = state.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.messageIsError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-
-            Text(
-                text = "轮换顺序",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
-            )
-            Text(
-                text = "按住右侧手柄拖动，把更优先的助理放到最上面。点保存后，会立刻切到最上面的助理，控制中心磁贴也会按这个顺序轮换。不想改的话，点还原即可。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-
-            OutlinedCard(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            ) {
-                if (state.draft.isEmpty()) {
-                    Text(
-                        text = "没有检测到可用的助理应用",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(20.dp),
-                    )
-                } else {
-                    ReorderableAssistantList(
-                        items = state.draft,
-                        enabled = !state.busy,
-                        onMove = onMove,
-                    )
-                }
-            }
-
-            Text(
-                text = "权限",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 28.dp, bottom = 8.dp),
-            )
-            Text(text = shizukuText, style = MaterialTheme.typography.bodyMedium)
-            if (state.shizukuRunning && !state.shizukuGranted) {
-                FilledTonalButton(
-                    onClick = onRequestShizuku,
+            } else {
+                ReorderableAssistantList(
+                    items = state.draft,
                     enabled = !state.busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Text("授权 Shizuku")
-                }
+                    onMove = onMove,
+                )
             }
-            Text(
-                text = writeText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Text(
-                text = stringResource(R.string.tile_help),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 24.dp, bottom = 16.dp),
+        }
+        FootNote("按住右侧手柄拖动，把更优先的助理放到最上面。点保存后，会立刻切到最上面的助理，控制中心磁贴也会按这个顺序轮换。不想改的话，点还原即可。")
+
+        SectionTitle("控制中心磁贴")
+        SectionCard {
+            ListRow(
+                title = "长按电源",
+                subtitle = stringResource(R.string.tile_help),
+                icon = TileIcon,
+                iconColor = GroupColors.assistant,
             )
         }
     }
@@ -475,14 +379,17 @@ private fun ReorderableAssistantList(
                     .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
                     .shadow(elevation, RoundedCornerShape(16.dp), clip = false)
                     .background(
-                        if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest
+                        if (dragging) Toolbox.colors.card
                         else Color.Transparent,
                     ),
             ) {
                 if (index != 0 && !dragging) {
                     HorizontalDivider(
-                        modifier = Modifier.align(Alignment.TopCenter),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(start = 60.dp, end = 14.dp),
+                        thickness = 0.8.dp,
+                        color = Toolbox.colors.line,
                     )
                 }
                 val indexState = rememberUpdatedState(index)

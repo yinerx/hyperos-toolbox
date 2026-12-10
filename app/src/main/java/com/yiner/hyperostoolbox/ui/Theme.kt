@@ -1,13 +1,14 @@
 package com.yiner.hyperostoolbox.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -17,19 +18,96 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-@Composable
-fun ToolboxTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val scheme = if (Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (dark) darkColorScheme() else lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+/** 变体 7「玻璃单选与透镜开关」的薄荷配色。内容区都是实色，只有控件用玻璃。 */
+@Immutable
+data class ToolboxColors(
+    val dark: Boolean,
+    val background: Color,
+    val card: Color,
+    val text: Color,
+    val sub: Color,
+    val line: Color,
+    val accent: Color,
+    val onAccentGlass: Color,
+    val ok: Color,
+    val warn: Color,
+    val error: Color,
+)
+
+val MintLight = ToolboxColors(
+    dark = false,
+    background = Color(0xFFEEF5F1),
+    card = Color(0xFFFFFFFF),
+    text = Color(0xFF10201A),
+    sub = Color(0xFF76867F),
+    line = Color(0xFFE3ECE7),
+    accent = Color(0xFF12A37F),
+    onAccentGlass = Color(0xFF0C3B2E),
+    ok = Color(0xFF25B45E),
+    warn = Color(0xFFF59A23),
+    error = Color(0xFFD93A3A),
+)
+
+val MintDark = ToolboxColors(
+    dark = true,
+    background = Color(0xFF0D1412),
+    card = Color(0xFF17201C),
+    text = Color(0xFFE6F0EB),
+    sub = Color(0xFF8DA198),
+    line = Color(0xFF26312C),
+    accent = Color(0xFF2FC59C),
+    onAccentGlass = Color(0xFFDDF7EE),
+    ok = Color(0xFF3CCB74),
+    warn = Color(0xFFF7A945),
+    error = Color(0xFFFF6B6B),
+)
+
+val LocalToolboxColors = staticCompositionLocalOf { MintLight }
+
+object Toolbox {
+    val colors: ToolboxColors
+        @Composable @ReadOnlyComposable get() = LocalToolboxColors.current
 }
 
-private fun strokeIcon(name: String, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit): ImageVector =
+/** 分组的识别色（方形图标底色）。 */
+object GroupColors {
+    val statusBar = Color(0xFF7C3AED)
+    val assistant = Color(0xFF2563EB)
+    val screenshot = Color(0xFF0E9F6E)
+    val permissions = Color(0xFFF59A23)
+    val about = Color(0xFF64748B)
+}
+
+@Composable
+fun ToolboxTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val c = if (dark) MintDark else MintLight
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val scheme = base.copy(
+        primary = c.accent,
+        onPrimary = Color.White,
+        primaryContainer = c.accent.copy(alpha = 0.16f),
+        onPrimaryContainer = c.onAccentGlass,
+        secondaryContainer = c.accent.copy(alpha = 0.14f),
+        onSecondaryContainer = c.onAccentGlass,
+        background = c.background,
+        onBackground = c.text,
+        surface = c.background,
+        onSurface = c.text,
+        surfaceContainerLow = c.card,
+        surfaceContainer = c.card,
+        surfaceContainerHigh = c.card,
+        surfaceContainerHighest = if (dark) Color(0xFF1F2A25) else Color(0xFFF4F8F6),
+        onSurfaceVariant = c.sub,
+        outline = c.line,
+        outlineVariant = c.line,
+        error = c.error,
+    )
+    CompositionLocalProvider(LocalToolboxColors provides c) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
+private fun strokeIcon(name: String, width: Float = 2f, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
@@ -40,7 +118,7 @@ private fun strokeIcon(name: String, block: androidx.compose.ui.graphics.vector.
         path(
             fill = null,
             stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
+            strokeLineWidth = width,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
             pathBuilder = block,
@@ -114,5 +192,45 @@ val HideSignalIcon: ImageVector by lazy {
         moveTo(14f, 19f); lineTo(14f, 10f)
         moveTo(18.5f, 19f); lineTo(18.5f, 6f)
         moveTo(3.5f, 3.5f); lineTo(20.5f, 20.5f)
+    }
+}
+
+/** 盾牌：权限与服务。 */
+val ShieldIcon: ImageVector by lazy {
+    strokeIcon("Shield") {
+        moveTo(12f, 3f); lineTo(19f, 6f); lineTo(19f, 11.5f)
+        curveTo(19f, 16f, 16f, 19.3f, 12f, 21f)
+        curveTo(8f, 19.3f, 5f, 16f, 5f, 11.5f)
+        lineTo(5f, 6f); close()
+        moveTo(9f, 12f); lineTo(11.2f, 14.2f); lineTo(15.5f, 9.8f)
+    }
+}
+
+/** 圆圈里的 i：关于。 */
+val InfoIcon: ImageVector by lazy {
+    strokeIcon("Info") {
+        moveTo(12f, 3.5f)
+        arcTo(8.5f, 8.5f, 0f, true, true, 11.99f, 3.5f)
+        moveTo(12f, 11f); lineTo(12f, 16.5f)
+        moveTo(12f, 7.8f); lineTo(12f, 7.9f)
+    }
+}
+
+/** 三个点：更多。 */
+val MoreIcon: ImageVector by lazy {
+    strokeIcon("More", width = 3.4f) {
+        moveTo(6f, 12f); lineTo(6.01f, 12f)
+        moveTo(12f, 12f); lineTo(12.01f, 12f)
+        moveTo(18f, 12f); lineTo(18.01f, 12f)
+    }
+}
+
+/** 方块：控制中心磁贴。 */
+val TileIcon: ImageVector by lazy {
+    strokeIcon("Tile") {
+        moveTo(5f, 4f); lineTo(10f, 4f); lineTo(10f, 10f); lineTo(4f, 10f); lineTo(4f, 5f); close()
+        moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f); lineTo(14f, 10f); close()
+        moveTo(4f, 14f); lineTo(10f, 14f); lineTo(10f, 20f); lineTo(4f, 20f); close()
+        moveTo(14f, 14f); lineTo(20f, 14f); lineTo(20f, 20f); lineTo(14f, 20f); close()
     }
 }

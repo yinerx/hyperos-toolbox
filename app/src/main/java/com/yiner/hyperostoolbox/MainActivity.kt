@@ -1,46 +1,57 @@
 package com.yiner.hyperostoolbox
 
+import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.yiner.hyperostoolbox.assistant.AssistantActivity
+import com.yiner.hyperostoolbox.permissions.PermissionsActivity
+import com.yiner.hyperostoolbox.screenshot.ScreenshotActivity
+import com.yiner.hyperostoolbox.signal.SignalActivity
 import com.yiner.hyperostoolbox.ui.CardDivider
+import com.yiner.hyperostoolbox.ui.GlassButton
+import com.yiner.hyperostoolbox.ui.GlassIconButton
+import com.yiner.hyperostoolbox.ui.GroupColors
+import com.yiner.hyperostoolbox.ui.InfoIcon
+import com.yiner.hyperostoolbox.ui.ListRow
+import com.yiner.hyperostoolbox.ui.MoreIcon
+import com.yiner.hyperostoolbox.ui.PowerIcon
+import com.yiner.hyperostoolbox.ui.ScreenshotIcon
 import com.yiner.hyperostoolbox.ui.SectionCard
 import com.yiner.hyperostoolbox.ui.SectionTitle
-import com.yiner.hyperostoolbox.ui.SettingRow
-import com.yiner.hyperostoolbox.ui.ToolCard
+import com.yiner.hyperostoolbox.ui.ShieldIcon
+import com.yiner.hyperostoolbox.ui.SignalIcon
+import com.yiner.hyperostoolbox.ui.TileIcon
+import com.yiner.hyperostoolbox.ui.Tone
+import com.yiner.hyperostoolbox.ui.Toolbox
+import com.yiner.hyperostoolbox.ui.ToolboxPage
 import com.yiner.hyperostoolbox.ui.ToolboxTheme
+import com.yiner.hyperostoolbox.ui.UpdateIcon
 import com.yiner.hyperostoolbox.update.RemoteUpdate
 import com.yiner.hyperostoolbox.update.UpdateChecker
 import com.yiner.hyperostoolbox.update.UpdateException
@@ -49,7 +60,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 data class HomeState(
-    val statuses: Map<String, ToolStatus?> = emptyMap(),
+    val summary: HomeSummary = HomeSummary(),
     val checking: Boolean = false,
     val updateLine: String? = null,
     val available: RemoteUpdate? = null,
@@ -70,11 +81,12 @@ class MainActivity : ComponentActivity() {
             ToolboxTheme {
                 HomeScreen(
                     state = ui.value,
-                    onOpen = { tool -> startActivity(Intent(this, tool.activity)) },
+                    onOpen = { cls -> startActivity(Intent(this, cls)) },
                     onCheckUpdate = { checkUpdate(manual = true) },
                     onShowUpdate = { ui.value = ui.value.copy(showDialog = true) },
                     onDismissUpdate = { ui.value = ui.value.copy(showDialog = false) },
                     onInstall = { downloadAndInstall() },
+                    onHomepage = { openHomepage() },
                 )
             }
         }
@@ -83,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        ui.value = ui.value.copy(statuses = Tools.all.associate { it.id to runCatching { it.status(this) }.getOrNull() })
+        ui.value = ui.value.copy(summary = HomeSummary.read(this))
     }
 
     private fun shouldAutoCheck(): Boolean {
@@ -149,105 +161,146 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openHomepage() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.GITHUB_REPO}")))
+        } catch (_: Exception) {
+            toast("没有可以打开网页的应用")
+        }
+    }
+
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(
+internal fun HomeScreen(
     state: HomeState,
-    onOpen: (Tool) -> Unit,
+    onOpen: (Class<out Activity>) -> Unit,
     onCheckUpdate: () -> Unit,
     onShowUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onInstall: () -> Unit,
+    onHomepage: () -> Unit,
 ) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("银耳的澎湃工具箱", fontWeight = FontWeight.SemiBold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
-        },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-        ) {
-            Text(
-                text = "工具",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "给小米 15 Pro 准备的小工具，点进去设置。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-            )
-
-            if (state.available != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
+    val c = Toolbox.colors
+    val sum = state.summary
+    var menu by remember { mutableStateOf(false) }
+    ToolboxPage(
+        title = "工具箱",
+        subtitle = "银耳的澎湃工具箱，给小米 15 Pro 准备的小工具。",
+        actions = {
+            Box {
+                GlassIconButton(MoreIcon, contentDescription = "更多", onClick = { menu = true })
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    containerColor = c.card,
+                    shape = RoundedCornerShape(16.dp),
                 ) {
-                    Button(
-                        onClick = onShowUpdate,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text("有新版本 ${state.available.versionName}，点击更新")
-                    }
+                    DropdownMenuItem(text = { Text("检查更新") }, onClick = { menu = false; onCheckUpdate() })
+                    DropdownMenuItem(text = { Text("权限与服务") }, onClick = { menu = false; onOpen(PermissionsActivity::class.java) })
+                    DropdownMenuItem(text = { Text("项目主页") }, onClick = { menu = false; onHomepage() })
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tools.all.forEach { tool ->
-                    val status = state.statuses[tool.id]
-                    ToolCard(
-                        icon = tool.icon,
-                        iconTint = tool.tint,
-                        iconBackground = tool.background,
-                        title = tool.title,
-                        description = tool.description,
-                        status = status?.text,
-                        statusOk = status?.ok,
-                        onClick = { onOpen(tool) },
-                    )
-                }
-            }
-
-            SectionTitle("关于")
+        },
+    ) {
+        if (state.available != null) {
+            Spacer(Modifier.height(16.dp))
             SectionCard {
-                SettingRow(
-                    title = "版本 ${BuildConfig.VERSION_NAME}",
-                    subtitle = state.updateLine ?: "github.com/${BuildConfig.GITHUB_REPO}",
-                    actionLabel = if (state.checking) "检查中" else "检查更新",
-                    onAction = if (state.checking) ({}) else onCheckUpdate,
+                ListRow(
+                    title = "有新版本 ${state.available.versionName}",
+                    subtitle = "当前版本 ${BuildConfig.VERSION_NAME}",
+                    icon = UpdateIcon,
+                    iconColor = c.accent,
+                    trailing = { GlassButton("更新", onShowUpdate, tinted = true) },
                 )
-                if (state.downloading) {
-                    CardDivider()
-                    Column(Modifier.padding(16.dp)) {
-                        Text("正在下载新版本…", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(8.dp))
-                        val p = state.progress
-                        if (p == null) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        } else {
-                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                        }
+            }
+        }
+
+        SectionTitle("状态栏")
+        SectionCard {
+            ListRow(
+                title = "信号显示",
+                subtitle = "系统信号、叠放双卡信号、隐藏信号三选一",
+                icon = SignalIcon,
+                iconColor = GroupColors.statusBar,
+                value = sum.signal.text,
+                valueTone = toneOf(sum.signal.ok),
+                onClick = { onOpen(SignalActivity::class.java) },
+            )
+        }
+
+        SectionTitle("助理与快捷")
+        SectionCard {
+            ListRow(
+                title = "长按电源键助理",
+                subtitle = if (sum.shizukuRunning) null else "Shizuku 未运行，切换不了",
+                icon = PowerIcon,
+                iconColor = GroupColors.assistant,
+                value = sum.assistant.text,
+                onClick = { onOpen(AssistantActivity::class.java) },
+            )
+            CardDivider(indent = true)
+            ListRow(
+                title = "控制中心磁贴",
+                subtitle = "「长按电源」按保存的顺序轮换助理",
+                icon = TileIcon,
+                iconColor = GroupColors.assistant,
+                onClick = { onOpen(AssistantActivity::class.java) },
+            )
+        }
+
+        SectionTitle("截图")
+        SectionCard {
+            ListRow(
+                title = "截图后复制",
+                subtitle = "截完直接去聊天框粘贴",
+                icon = ScreenshotIcon,
+                iconColor = GroupColors.screenshot,
+                value = sum.screenshot.text,
+                valueTone = toneOf(sum.screenshot.ok),
+                onClick = { onOpen(ScreenshotActivity::class.java) },
+            )
+        }
+
+        SectionTitle("权限与服务")
+        SectionCard {
+            ListRow(
+                title = "权限与服务",
+                subtitle = "Shizuku、无障碍、读取图片、后台保活",
+                icon = ShieldIcon,
+                iconColor = GroupColors.permissions,
+                value = if (sum.pending == 0) "已就绪" else "${sum.pending} 项待处理",
+                valueTone = if (sum.pending == 0) Tone.Normal else Tone.Warn,
+                onClick = { onOpen(PermissionsActivity::class.java) },
+            )
+        }
+
+        SectionTitle("关于与更新")
+        SectionCard {
+            ListRow(
+                title = "版本 ${BuildConfig.VERSION_NAME}",
+                subtitle = state.updateLine ?: "github.com/${BuildConfig.GITHUB_REPO}",
+                icon = InfoIcon,
+                iconColor = GroupColors.about,
+                trailing = {
+                    GlassButton(
+                        if (state.checking) "检查中" else "检查更新",
+                        onClick = { if (!state.checking) onCheckUpdate() },
+                        tinted = true,
+                    )
+                },
+            )
+            if (state.downloading) {
+                CardDivider()
+                Column(Modifier.padding(16.dp)) {
+                    Text("正在下载新版本…", color = c.sub, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    val p = state.progress
+                    if (p == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.accent, trackColor = c.line)
+                    } else {
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), color = c.accent, trackColor = c.line)
                     }
                 }
             }
@@ -261,19 +314,29 @@ private fun HomeScreen(
             title = { Text("新版本 ${update.versionName}") },
             text = {
                 Column(horizontalAlignment = Alignment.Start) {
-                    Text("当前版本 ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前版本 ${BuildConfig.VERSION_NAME}", color = c.sub)
                     Spacer(Modifier.height(8.dp))
                     Text(update.changelog)
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    onDismissUpdate()
-                    onInstall()
-                }) { Text(if (state.downloaded != null) "安装" else "下载并安装") }
+                GlassButton(
+                    if (state.downloaded != null) "安装" else "下载并安装",
+                    onClick = {
+                        onDismissUpdate()
+                        onInstall()
+                    },
+                    tinted = true,
+                )
             },
-            dismissButton = { TextButton(onClick = onDismissUpdate) { Text("稍后") } },
-            containerColor = MaterialTheme.colorScheme.surface,
+            dismissButton = { GlassButton("稍后", onDismissUpdate) },
+            containerColor = c.card,
+            shape = RoundedCornerShape(24.dp),
         )
     }
+}
+
+private fun toneOf(ok: Boolean?): Tone = when (ok) {
+    false -> Tone.Warn
+    else -> Tone.Normal
 }
