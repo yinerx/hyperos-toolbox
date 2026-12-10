@@ -348,7 +348,7 @@ internal fun PermissionsScreen(
             CardDivider()
             SettingRow(
                 title = "锁住后台卡片（可选）",
-                subtitle = "打开最近任务，按住「银耳的澎湃工具箱」卡片，点锁形图标",
+                subtitle = "打开最近任务，按住「杏菜的口袋」卡片，点锁形图标",
             )
         }
         FootNote("澎湃 OS 会清理后台服务。截图复制要这两项都设好，锁屏、清后台、重启后才能一直生效；叠放信号靠无障碍服务，设好后重启能更快恢复。")

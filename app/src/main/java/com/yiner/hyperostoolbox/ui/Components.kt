@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.sp
 fun ToolboxPage(
     title: String,
     onBack: (() -> Unit)? = null,
-    backLabel: String = "工具箱",
+    backLabel: String = "杏菜的口袋",
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,

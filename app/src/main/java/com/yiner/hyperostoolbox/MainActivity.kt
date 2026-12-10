@@ -190,8 +190,8 @@ internal fun HomeScreen(
     val sum = state.summary
     var menu by remember { mutableStateOf(false) }
     ToolboxPage(
-        title = "工具箱",
-        subtitle = "银耳的澎湃工具箱，给小米 15 Pro 准备的小工具。",
+        title = "杏菜的口袋",
+        subtitle = "杏菜的口袋，给小米 15 Pro 准备的小工具。",
         actions = {
             Box {
                 GlassIconButton(MoreIcon, contentDescription = "更多", onClick = { menu = true })
