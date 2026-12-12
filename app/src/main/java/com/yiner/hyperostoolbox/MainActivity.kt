@@ -225,7 +225,6 @@ internal fun HomeScreen(
         SectionCard {
             ListRow(
                 title = "信号显示",
-                subtitle = "系统信号、叠放双卡信号、隐藏信号三选一",
                 icon = SignalIcon,
                 iconColor = GroupColors.statusBar,
                 value = sum.signal.text,
@@ -278,7 +277,6 @@ internal fun HomeScreen(
         SectionCard {
             ListRow(
                 title = "权限与服务",
-                subtitle = "Shizuku、无障碍、读取图片、后台保活",
                 icon = ShieldIcon,
                 iconColor = GroupColors.permissions,
                 value = if (sum.pending == 0) "已就绪" else "${sum.pending} 项待处理",
